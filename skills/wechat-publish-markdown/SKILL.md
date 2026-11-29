@@ -1,54 +1,33 @@
 ---
 name: wechat-publish-markdown
-description: Publish Markdown blog posts to WeChat Official Account draft box with wechat-pub sync/latest/list workflows. Use when tasks involve Markdown files, front-matter parsing, dry-run preview, batch publishing, duplicate draft overwrite decisions, or listing recent drafts.
+description: Use wechat-pub to preview Markdown in WeChat Official Account style or work with WeChat drafts. Use for first-time CLI setup, continuing a saved article in the same conversation, local HTML export, draft sync, and draft listing.
 ---
 
 # WeChat Publish Markdown
 
-## Overview
+For requests to format, preview, or continue an article, produce a local HTML preview. Use WeChat account credentials and draft commands only for an explicit draft-box request.
 
-Use this skill to publish Markdown articles through `wechat-pub` CLI using `sync`, `latest`, and `list`.
-Prefer dry-run first, then publish.
+## First preview and resume
 
-## Workflow
+1. Identify the saved Markdown from the current conversation. Reuse its absolute path, version, and adjacent assets. If setup interrupts the task, state which source will be used and give the single action needed to resume. When the user says to continue, recheck the environment in the same conversation and resume with that source. Ask for the path or revision only if it is genuinely unclear or the file changed while setup was pending.
+2. In the Agent's execution environment, try `wechat-pub export --help`. If the help describes `--output` as a `standalone HTML preview`, reuse that executable. If only an older CLI is available or the command is missing, check `node --version` and `npm --version`. Node.js must be at least 22.14.0. If the runtime is missing or too old on macOS, direct the user to the [official Node.js LTS installer](https://nodejs.org/en/download). A standard macOS account needs administrator authorization when the installer asks to install. Once the user finishes, recheck Node.js/npm and continue with the original path. A working Node.js in the user's terminal may require a fresh Agent shell to be visible.
+3. With compatible Node.js/npm and no compatible installed CLI, prefer `npx @rbbtsn0w/wechat-publisher@latest export --help` and use the same npm package for export if it advertises standalone previews. Follow the execution environment's approval flow for package downloads. Global npm installation and PATH changes are optional and must wait for a separate user request. If npm global installation already failed with `EACCES`, continue with `npx`.
+4. If the npm stable package still emits an HTML fragment, use the preview archive for the [UTF-8 fix](https://github.com/RbBtSn0w/wechat-publisher/pull/48) when available. Verify its published SHA-256 using the [PR preview artifact instructions](https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/release-train.md#pr-preview-artifacts). If the archive is inaccessible or expired, state that blocker and preserve the source for the next turn.
+5. Run `export <source> --output <preview.html>` with the selected executable. Use a durable writable location in the user's workspace, distinct from the source. Resolve relative assets from the original draft location. Confirm the new file exists and has a UTF-8 declaration, then return an absolute, clickable local file link that can be opened again. Report export errors directly and preserve the draft. A local preview needs no WeChat credentials or draft-box operations.
 
-1. Verify tool and config.
-- Ensure `wechat-pub` is available.
-- Ensure `.env` or env vars include valid `WECHAT_APP_ID` and `WECHAT_APP_SECRET`.
+### Export commands
 
-2. Choose command by intent.
-- Single article: `wechat-pub sync <post-path>`
-- Batch latest N: `wechat-pub latest <n> [--force]`
-- Inspect drafts: `wechat-pub list [count]`
-
-3. Run dry-run before real publish when content changed heavily.
-- `wechat-pub sync <post-path> --dry-run`
-- Inspect generated debug HTML path from output.
-
-4. Publish and handle duplicates.
-- Use `--force` only when overwrite is intended.
-- Without `--force`, confirm interactive overwrite prompt.
-
-## Command Patterns
+Use the original saved path and quote paths that may contain spaces.
 
 ```bash
-wechat-pub sync _posts/2026-03-05-my-post.md
-wechat-pub sync _posts/2026-03-05-my-post.md --dry-run
-wechat-pub latest 5 --force
-wechat-pub list 10
+wechat-pub export "/path/to/article.md" --output "/path/to/article-preview.html"
+npx @rbbtsn0w/wechat-publisher@latest export "/path/to/article.md" --output "/path/to/article-preview.html"
+npx --package="/path/to/verified-preview.tgz" -- wechat-pub export "/path/to/article.md" --output "/path/to/article-preview.html"
 ```
 
-## Validation Rules
+## WeChat draft box
 
-- Fail if target Markdown file does not exist.
-- Fail if credentials/config are missing.
-- Treat API errors as hard failures and surface `errcode/errmsg`.
-- Treat missing or failed normal images, formula rendering, unsupported semantic extensions, and WeChat content-limit violations as hard failures before draft creation.
-- Mermaid rendering failures may degrade to an explicit placeholder, but the command must report the affected block and degraded count.
-- `latest` continues after an individual failure and exits non-zero after the batch summary if any post failed.
-
-## Troubleshooting
-
-- `Missing WeChat AppID or AppSecret`: fix `.wechat.yml` or env vars.
-- `File not found`: fix post path or current working directory.
-- Rejected draft due to cover: ensure valid cover image and `thumb_media_id` flow.
+- Reuse the configured target account. For real draft operations or listing, verify the required configuration and credentials without exposing their values.
+- Use `wechat-pub sync <post-path> --dry-run` to preflight a draft. For an explicitly requested write, use `wechat-pub sync <post-path>` or `wechat-pub latest <count>`. Use `wechat-pub list [count]` for read-only draft listing.
+- Keep interactive overwrite decisions. Use `--force` only when the user intends to overwrite. A successful sync creates or updates a draft.
+- Surface preflight failures, media errors, Mermaid degradation, and WeChat API diagnostics. If the command reports `WRITE_RESULT_UNKNOWN`, check the WeChat draft box before attempting another write.

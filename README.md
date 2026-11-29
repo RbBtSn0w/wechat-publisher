@@ -4,6 +4,10 @@
 
 它深度解决了微信公众号后台排版中**“本地图片无法直接使用”**、**“外部 CSS 样式被过滤”**以及**“Mermaid 图表不兼容”**等博主最痛苦的问题。
 
+## 🚀 快速开始
+
+把 [wechat-publish-markdown Skill 的安装地址](https://github.com/RbBtSn0w/wechat-publisher/tree/main/skills/wechat-publish-markdown) 发给 Codex，请它安装。装好后在原对话说：「用 `$wechat-publish-markdown` 把刚才那篇稿排成公众号样式，只生成本地预览。」
+
 ## 🌟 核心特性
 
 ### 1. 🚀 自动化发布流
@@ -92,7 +96,7 @@ Feature/Fix branch -> reviewed squash PR -> main
  (Permanent Imgs)    (Final Post)
 ```
 
-## 🚀 快速开始
+## 手动使用 CLI
 
 ### 1. 安装
 
