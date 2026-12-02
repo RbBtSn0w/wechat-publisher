@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WeChat Publisher export result v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "source",
+    "artifact",
+    "diagnostics",
+    "nextAction"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "exported",
+        "failed"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "artifact": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "INPUT_ERROR",
+              "RENDER_ERROR",
+              "MEDIA_ERROR",
+              "PREFLIGHT",
+              "PREFLIGHT_FAILED",
+              "OUTPUT_ERROR"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "nextAction": {
+      "enum": [
+        "open_preview",
+        "correct_input_or_output"
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "exported"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "source": {
+        "properties": {
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "artifact": {
+        "type": "object"
+      },
+      "nextAction": {
+        "const": "open_preview"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "artifact": {
+        "type": "null"
+      },
+      "diagnostics": {
+        "minItems": 1
+      },
+      "nextAction": {
+        "const": "correct_input_or_output"
+      }
+    }
+  }
+}

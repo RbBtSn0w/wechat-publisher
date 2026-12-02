@@ -25,7 +25,7 @@ const body = [
 ].join('\n');
 const markdown = body + '\n\n![Portable image](local://image.png)';
 const source = path.join(fixtures, 'post.md');
-const output = path.join(fixtures, 'export.html');
+const output = path.join(fixtures, 'export result.html');
 fs.writeFileSync(source, '---\ntitle: Installed package\narticle_type: newspic\n---\n' + markdown);
 
 function verifyRendered(html) {
@@ -69,11 +69,43 @@ function verifyRendered(html) {
   assert.ok(Buffer.from(embedded[1], 'base64').equals(png), 'Exported image bytes differ');
   assert.ok(!html.includes('src="local://'));
 
+  const machine = spawnSync(process.execPath, [cli, 'export', source, '--output', output, '--json'], { encoding: 'utf8' });
+  assert.equal(machine.status, 0, machine.stderr);
+  const exported = JSON.parse(machine.stdout);
+  assert.equal(exported.schemaVersion, 1);
+  assert.equal(exported.status, 'exported');
+  assert.equal(exported.source.path, source);
+  assert.equal(exported.source.sha256, require('node:crypto').createHash('sha256').update(fs.readFileSync(source)).digest('hex'));
+  assert.equal(exported.artifact.path, output);
+  assert.match(machine.stderr, /preflight/i);
+  assert.equal(exported.nextAction, 'open_preview');
+  assert.deepEqual(fs.readFileSync(output, 'utf8'), html);
+
+  function checkFailure(args, code) {
+    const processResult = spawnSync(process.execPath, [cli, 'export', source, ...args, '--json'], { encoding: 'utf8' });
+    assert.equal(processResult.status, 1, processResult.stderr);
+    const result = JSON.parse(processResult.stdout);
+    assert.equal(result.schemaVersion, 1);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.artifact, null);
+    assert.equal(result.nextAction, 'correct_input_or_output');
+    assert.ok(result.diagnostics.some(issue => issue.code === code && issue.severity === 'error'));
+    return result;
+  }
+  checkFailure(['--output', fixtures], 'OUTPUT_ERROR');
+  checkFailure(['--output', source], 'OUTPUT_ERROR');
+  checkFailure([], 'INPUT_ERROR');
+  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
+  fs.writeFileSync(source, 'Synthetic [TODO]');
+  const failedPreflight = checkFailure(['--output', output, '--strict'], 'PREFLIGHT_FAILED');
+  assert.ok(failedPreflight.diagnostics.some(issue => issue.code === 'PREFLIGHT' && issue.line === 1));
+  assert.equal(fs.readFileSync(output, 'utf8'), html);
   fs.writeFileSync(source, '![Missing image](local://missing.png)');
   const rejectedOutput = path.join(fixtures, 'rejected.html');
   const rejected = spawnSync(process.execPath, [cli, 'export', source, '--output', rejectedOutput, '--strict'], { encoding: 'utf8' });
   assert.equal(rejected.status, 1, 'Missing media must fail the installed CLI');
   assert.match(rejected.stderr, /not found|ENOENT|missing/i);
+  checkFailure(['--output', rejectedOutput], 'MEDIA_ERROR');
   assert.ok(!fs.existsSync(rejectedOutput), 'Rejected export wrote a partial file');
   console.log('Installed functionality passed: SDK rendering/formulas, publisher processing, CLI export, portable media and missing-media rejection.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

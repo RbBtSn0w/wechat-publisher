@@ -6,7 +6,10 @@ import { BlogPost, ConversionDiagnostic, WeChatArticleType } from '../types';
 const SUPPORTED_ARTICLE_TYPES: ReadonlySet<WeChatArticleType> = new Set(['news', 'newspic']);
 
 export function parseMarkdown(filePath: string): Partial<BlogPost> {
-  const fileContent = fs.readFileSync(filePath, 'utf8');
+  return parseMarkdownSource(fs.readFileSync(filePath, 'utf8'), filePath);
+}
+
+export function parseMarkdownSource(fileContent: string, filePath: string): Partial<BlogPost> {
   
   // Extract the YAML front matter accepted by common Jekyll/Markdown writers.
   const frontMatterRegex = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
