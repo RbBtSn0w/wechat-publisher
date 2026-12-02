@@ -111,16 +111,16 @@ CLI 需要 Node.js 22.14.0 或更高版本。如果命令不存在或 Node.js �
 
 #### 用 npx 导出并打开预览
 
-先检查 npm 稳定版的导出能力。首次运行时，如果终端询问是否下载该包，输入 `y` 后按回车。
+先检查 npm 稳定版的导出能力。`--yes` 允许 npm 在首次运行时下载指定包。
 
 ```bash
-npx @rbbtsn0w/wechat-publisher@latest export --help
+npx --yes @rbbtsn0w/wechat-publisher@latest export --help
 ```
 
 如果 `--output` 的说明包含 `standalone HTML preview`，在原稿所在目录运行以下命令，把 `article.md` 换成实际文件名。
 
 ```bash
-npx @rbbtsn0w/wechat-publisher@latest export "article.md" --output "article-preview.html" &&
+npx --yes @rbbtsn0w/wechat-publisher@latest export "article.md" --output "article-preview.html" &&
   open "article-preview.html"
 ```
 
@@ -129,7 +129,7 @@ npx @rbbtsn0w/wechat-publisher@latest export "article.md" --output "article-prev
 如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。到 [UTF-8 修复 PR](https://github.com/RbBtSn0w/wechat-publisher/pull/48) 的预览卡片下载 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 核对 SHA-256。把包路径换成下载文件的绝对路径，在同一篇原稿所在目录运行以下命令。
 
 ```bash
-npx --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "article.md" --output "article-preview.html" &&
+npx --yes --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "article.md" --output "article-preview.html" &&
   open "article-preview.html"
 ```
 
@@ -155,7 +155,7 @@ npm link --force
 
 ### 2. 更新已安装的 CLI
 
-只用 `npx` 预览过的用户可以跳过此节，直接运行后面的 `npx` 命令。`@latest` 会选择当前稳定版。兼容 CLI 已在 PATH 上时，可用 `wechat-pub` 替换示例中的 `npx @rbbtsn0w/wechat-publisher@latest`。按[长期安装](#可选长期安装-cli)说明安装到用户目录时，也可使用 `"$HOME/.local/bin/wechat-pub"`。
+只用 `npx` 预览过的用户可以跳过此节，直接运行后面的 `npx` 命令。`@latest` 会选择当前稳定版。兼容 CLI 已在 PATH 上时，可用 `wechat-pub` 替换示例中的 `npx --yes @rbbtsn0w/wechat-publisher@latest`。按[长期安装](#可选长期安装-cli)说明安装到用户目录时，也可使用 `"$HOME/.local/bin/wechat-pub"`。
 
 如果 CLI 装在 `~/.local`，用原来的安装前缀更新，以便写入同一目录：
 
@@ -181,7 +181,7 @@ wechat-pub update --tag canary
 ### 3. 项目初始化
 在您的**博客项目根目录**运行：
 ```bash
-npx @rbbtsn0w/wechat-publisher@latest init
+npx --yes @rbbtsn0w/wechat-publisher@latest init
 ```
 
 ### 4. 创建图文目录模板
@@ -190,7 +190,7 @@ npx @rbbtsn0w/wechat-publisher@latest init
 
 ```bash
 # 标准长文章：目标目录中需已有封面图片
-npx @rbbtsn0w/wechat-publisher@latest init \
+npx --yes @rbbtsn0w/wechat-publisher@latest init \
   --draft news \
   --output ./wechat-drafts/my-article \
   --title "文章标题" \
@@ -198,7 +198,7 @@ npx @rbbtsn0w/wechat-publisher@latest init \
   --cover cover.jpg
 
 # 图片消息：自动按文件名顺序枚举目标目录中的 JPG、PNG、GIF
-npx @rbbtsn0w/wechat-publisher@latest init \
+npx --yes @rbbtsn0w/wechat-publisher@latest init \
   --draft newspic \
   --output ./wechat-drafts/my-gallery \
   --title "图片合集" \
@@ -210,7 +210,7 @@ npx @rbbtsn0w/wechat-publisher@latest init \
 生成后先进行本地验证：
 
 ```bash
-npx @rbbtsn0w/wechat-publisher@latest publish-dir ./wechat-drafts/my-gallery --dry-run
+npx --yes @rbbtsn0w/wechat-publisher@latest publish-dir ./wechat-drafts/my-gallery --dry-run
 ```
 
 ### 5. 配置参数
@@ -232,6 +232,7 @@ WECHAT_APP_SECRET=您的微信AppSecret
 ## 📖 常用命令
 
 > **注意**：请始终在您的博客项目根目录下运行以下指令。
+> 只用过 `npx` 时，将下列业务命令的 `wechat-pub` 替换为 `npx --yes @rbbtsn0w/wechat-publisher@latest`。用户目录安装可替换为 `"$HOME/.local/bin/wechat-pub"`。`update` 按上面的安装方式执行。
 
 - **同步指定文章**：
   ```bash
