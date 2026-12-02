@@ -25,6 +25,8 @@ export interface ExportCommandOptions {
 
 type ExportErrorCode = 'INPUT_ERROR' | 'RENDER_ERROR' | 'MEDIA_ERROR' | 'PREFLIGHT_FAILED' | 'OUTPUT_ERROR';
 
+class ExportInputError extends Error {}
+
 interface ExportReport {
   sha256: string | null;
   artifact: { path: string } | null;
@@ -47,26 +49,30 @@ export function exportCommand(targetPath: string, options: ExportCommandOptions 
 export async function exportResult(targetPath: string, options: ExportCommandOptions) {
   const sourcePath = path.resolve(targetPath);
   const report: ExportReport = { sha256: null, artifact: null, issues: [], errorCode: 'INPUT_ERROR' };
-  let failed = false;
+  let failure: { code: ExportErrorCode; message: string } | undefined;
   try {
-    if (!options.output || options.clip) throw new Error('JSON export requires --output and cannot use --clip.');
+    if (!options.output || options.clip) throw new ExportInputError('JSON export requires --output and cannot use --clip.');
     await runExport(sourcePath, options, report);
   } catch (error) {
-    failed = true;
+    failure = {
+      code: report.errorCode,
+      message: error instanceof ExportInputError ? error.message : exportErrorMessages[report.errorCode],
+    };
     console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof ExportInputError && error.cause instanceof Error) console.error(error.cause.message);
   }
 
   const diagnostics = report.issues.map(issue => ({ ...issue, code: 'PREFLIGHT' }));
-  if (failed) {
-    diagnostics.push({ severity: 'error', code: report.errorCode, message: exportErrorMessages[report.errorCode] });
+  if (failure) {
+    diagnostics.push({ severity: 'error', ...failure });
   }
   return {
     schemaVersion: 1,
-    status: failed ? 'failed' : 'exported',
+    status: failure ? 'failed' : 'exported',
     source: { path: sourcePath, sha256: report.sha256 },
     artifact: report.artifact,
     diagnostics,
-    nextAction: failed ? 'correct_input_or_output' : 'open_preview',
+    nextAction: failure ? 'correct_input_or_output' : 'open_preview',
   };
 }
 
@@ -74,6 +80,7 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
   const log = report ? console.error : console.log;
   const fullPath = path.resolve(process.cwd(), targetPath);
   if (!fs.existsSync(fullPath)) {
+    if (report) throw new ExportInputError('The Markdown source file does not exist.');
     throw new Error(`File or directory not found: ${fullPath}`);
   }
 
@@ -84,7 +91,7 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
   let mediaBaseDir = path.dirname(fullPath);
 
   const stat = fs.statSync(fullPath);
-  if (report && !stat.isFile()) throw new Error('JSON export requires a single Markdown file.');
+  if (report && !stat.isFile()) throw new ExportInputError('JSON export requires a single Markdown file.');
   if (stat.isDirectory()) {
     mediaBaseDir = fullPath;
     // Draft directory mode: check if a single JSON draft payload exists
@@ -125,7 +132,15 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
     // Single markdown file mode
     const bytes = report ? fs.readFileSync(fullPath) : undefined;
     if (bytes && report) report.sha256 = createHash('sha256').update(bytes).digest('hex');
-    const parsed = bytes ? parseMarkdownSource(bytes.toString('utf8'), fullPath) : parseMarkdown(fullPath);
+    let parsed: ReturnType<typeof parseMarkdown>;
+    try {
+      parsed = bytes ? parseMarkdownSource(bytes.toString('utf8'), fullPath) : parseMarkdown(fullPath);
+    } catch (error) {
+      if (report) {
+        throw new ExportInputError('Check the Markdown front matter and supported article type.', { cause: error });
+      }
+      throw error;
+    }
     sourceContent = parsed.contentMarkdown || '';
     if (parsed.localThumbPath) {
       const rawThumb = parsed.localThumbPath;
@@ -142,6 +157,7 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
   }
 
   if (!sourceContent.trim()) {
+    if (report) throw new ExportInputError('The Markdown source has no content to export.');
     throw new Error(`No content found to export from ${targetPath}`);
   }
 

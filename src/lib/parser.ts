@@ -10,7 +10,6 @@ export function parseMarkdown(filePath: string): Partial<BlogPost> {
 }
 
 export function parseMarkdownSource(fileContent: string, filePath: string): Partial<BlogPost> {
-  
   // Extract the YAML front matter accepted by common Jekyll/Markdown writers.
   const frontMatterRegex = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
   const match = fileContent.match(frontMatterRegex);

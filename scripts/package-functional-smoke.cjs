@@ -94,7 +94,8 @@ function verifyRendered(html) {
   }
   checkFailure(['--output', fixtures], 'OUTPUT_ERROR');
   checkFailure(['--output', source], 'OUTPUT_ERROR');
-  checkFailure([], 'INPUT_ERROR');
+  const missingOutput = checkFailure([], 'INPUT_ERROR');
+  assert.match(missingOutput.diagnostics[0].message, /requires --output/);
   assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
   fs.writeFileSync(source, 'Synthetic [TODO]');
   const failedPreflight = checkFailure(['--output', output, '--strict'], 'PREFLIGHT_FAILED');
