@@ -153,8 +153,17 @@ npm run build
 npm link --force
 ```
 
-### 2. 更新版本
-`wechat-pub` 内置了自我更新命令（支持稳定版、Beta 版与开发版本）：
+### 2. 更新已安装的 CLI
+
+只用 `npx` 预览过的用户可以跳过此节，直接运行后面的 `npx` 命令。`@latest` 会选择当前稳定版。兼容 CLI 已在 PATH 上时，可用 `wechat-pub` 替换示例中的 `npx @rbbtsn0w/wechat-publisher@latest`。按[长期安装](#可选长期安装-cli)说明安装到用户目录时，也可使用 `"$HOME/.local/bin/wechat-pub"`。
+
+如果 CLI 装在 `~/.local`，用原来的安装前缀更新，以便写入同一目录：
+
+```bash
+npm install --global --prefix "$HOME/.local" @rbbtsn0w/wechat-publisher@latest
+```
+
+如果 CLI 已全局安装且安装目录可写，可用以下自我更新命令：
 ```bash
 # 升级到最新稳定版本
 wechat-pub update
@@ -172,7 +181,7 @@ wechat-pub update --tag canary
 ### 3. 项目初始化
 在您的**博客项目根目录**运行：
 ```bash
-wechat-pub init
+npx @rbbtsn0w/wechat-publisher@latest init
 ```
 
 ### 4. 创建图文目录模板
@@ -181,7 +190,7 @@ wechat-pub init
 
 ```bash
 # 标准长文章：目标目录中需已有封面图片
-wechat-pub init \
+npx @rbbtsn0w/wechat-publisher@latest init \
   --draft news \
   --output ./wechat-drafts/my-article \
   --title "文章标题" \
@@ -189,7 +198,7 @@ wechat-pub init \
   --cover cover.jpg
 
 # 图片消息：自动按文件名顺序枚举目标目录中的 JPG、PNG、GIF
-wechat-pub init \
+npx @rbbtsn0w/wechat-publisher@latest init \
   --draft newspic \
   --output ./wechat-drafts/my-gallery \
   --title "图片合集" \
@@ -201,7 +210,7 @@ wechat-pub init \
 生成后先进行本地验证：
 
 ```bash
-wechat-pub publish-dir ./wechat-drafts/my-gallery --dry-run
+npx @rbbtsn0w/wechat-publisher@latest publish-dir ./wechat-drafts/my-gallery --dry-run
 ```
 
 ### 5. 配置参数
