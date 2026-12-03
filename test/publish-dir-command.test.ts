@@ -2,25 +2,28 @@ import { validPng } from './helpers/image';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, expect, test, vi } from 'vitest';
-import { loadConfig } from '../src/lib/config';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { publishDirCommand } from '../src/commands/publish-dir';
 import { Uploader } from '../src/lib/uploader';
 import { UnknownWriteOutcomeError, WeChatAPIClient } from '../src/lib/api-client';
 import { TEMP_PATHS } from '../src/lib/constants';
 
-vi.mock('../src/lib/config', () => ({
-  loadConfig: vi.fn(() => {
-    throw new Error('loadConfig should not be called during dry-run');
-  }),
-}));
+beforeEach(() => {
+  for (const key of ['WECHAT_APP_ID', 'WECHAT_APP_SECRET', 'APP_ID', 'APP_SECRET']) {
+    vi.stubEnv(key, undefined);
+  }
+});
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-test('publish-dir dry-run validates a local payload without WeChat credentials', async () => {
+test('publish-dir dry-run accepts a configured title limit without credentials or API requests', async ({ onTestFinished }) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-pub-command-'));
+  onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const config = path.join(cwd, 'project.yml');
+  fs.writeFileSync(config, 'limits:\n  title: 65\n');
   const draftDir = path.join(cwd, 'draft');
   fs.mkdirSync(draftDir);
   fs.writeFileSync(path.join(draftDir, 'image.png'), validPng);
@@ -30,6 +33,7 @@ test('publish-dir dry-run validates a local payload without WeChat credentials',
       articles: [
         {
           article_type: 'newspic',
+          title: 'a'.repeat(65),
           content: 'hello',
           image_info: {
             image_list: [{ image_media_id: 'local://image.png' }],
@@ -38,20 +42,23 @@ test('publish-dir dry-run validates a local payload without WeChat credentials',
       ],
     })
   );
-  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const token = vi.spyOn(WeChatAPIClient.prototype, 'getAccessToken').mockRejectedValue(new Error('Unexpected API request'));
   const exitSpy = vi.spyOn(process, 'exit').mockImplementation(code => {
     throw new Error(`process.exit(${code})`);
   });
 
-  await publishDirCommand(draftDir, { dryRun: true, config: 'missing.yml' });
+  await publishDirCommand(draftDir, { dryRun: true, config });
 
-  expect(loadConfig).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith('Resolved placeholders: 1');
+  expect(token).not.toHaveBeenCalled();
   expect(exitSpy).not.toHaveBeenCalled();
 });
 
-test('publish-dir reports a missing API client before attempting to add a draft', async () => {
+test('publish-dir requires credentials before attempting to add a draft', async ({ onTestFinished }) => {
   const draftDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-pub-command-'));
+  onTestFinished(() => fs.rmSync(draftDir, { recursive: true, force: true }));
   fs.writeFileSync(
     path.join(draftDir, 'draft.json'),
     JSON.stringify({
@@ -66,7 +73,7 @@ test('publish-dir reports a missing API client before attempting to add a draft'
       ],
     })
   );
-  vi.mocked(loadConfig).mockReturnValue(undefined as never);
+  const add = vi.spyOn(WeChatAPIClient.prototype, 'addDraft').mockResolvedValue('unexpected');
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   const errors: string[] = [];
   vi.spyOn(console, 'error').mockImplementation(message => errors.push(String(message)));
@@ -75,10 +82,38 @@ test('publish-dir reports a missing API client before attempting to add a draft'
   });
 
   await expect(
-    publishDirCommand(draftDir, { dryRun: false, config: 'missing.yml' })
+    publishDirCommand(draftDir, { dryRun: false, config: path.join(draftDir, 'missing.yml') })
   ).rejects.toThrow(/process\.exit\(1\)/);
 
-  expect(errors.join('\n')).toMatch(/WeChat API client is required/);
+  expect(errors.join('\n')).toMatch(/Missing WeChat AppID or AppSecret/);
+  expect(add).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('publish-dir rejects a later batch item over the configured byte limit (dryRun=%s)', async dryRun => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-batch-limits-'));
+  try {
+    const config = path.join(root, 'project.yml');
+    fs.writeFileSync(config, 'appId: test-app\nappSecret: test-secret\nlimits:\n  contentBytes: 5\n');
+    for (const [name, content] of [['01-first', '中'], ['02-second', '中文']]) {
+      const directory = path.join(root, name);
+      fs.mkdirSync(directory);
+      fs.writeFileSync(path.join(directory, 'draft.json'), JSON.stringify({
+        articles: [{ title: name, content, thumb_media_id: 'existing-cover' }],
+      }));
+    }
+    const add = vi.spyOn(WeChatAPIClient.prototype, 'addDraft').mockResolvedValue('unexpected');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(process, 'exit').mockImplementation(code => { throw new Error(`process.exit(${code})`); });
+
+    await expect(publishDirCommand(root, { all: true, dryRun, config })).rejects.toThrow('process.exit(1)');
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('Article content exceeds 5 UTF-8 bytes (actual: 6).'));
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Resolved payload saved to:'));
+    expect(add).not.toHaveBeenCalled();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('publish-dir --all dry-runs multiple draft subdirectories', async () => {
@@ -121,7 +156,7 @@ test('publish-dir --all dry-runs multiple draft subdirectories', async () => {
     throw new Error(`process.exit(${code})`);
   });
 
-  await publishDirCommand(root, { all: true, dryRun: true, config: 'missing.yml' });
+  await publishDirCommand(root, { all: true, dryRun: true, config: path.join(root, 'missing.yml') });
 
   expect(exitSpy).not.toHaveBeenCalled();
   expect(logs.join('\n')).toContain('Batch completed: 2 / 2 drafts processed successfully.');
@@ -150,7 +185,7 @@ test('publish-dir dry-run resolves news article with local:// body images withou
     throw new Error(`process.exit(${code})`);
   });
 
-  await publishDirCommand(draftDir, { dryRun: true, config: 'missing.yml' });
+  await publishDirCommand(draftDir, { dryRun: true, config: path.join(draftDir, 'missing.yml') });
   expect(exitSpy).not.toHaveBeenCalled();
 });
 
@@ -165,13 +200,14 @@ test('publish-dir --all validates later directories before uploading the first',
       thumb_media_id: 'existing-cover',
     }] }));
   }
-  vi.mocked(loadConfig).mockReturnValue({ appId: root, appSecret: '', postsDir: '.', assetsDir: root });
+  vi.stubEnv('WECHAT_APP_ID', root);
+  vi.stubEnv('WECHAT_APP_SECRET', 'test-secret');
   const upload = vi.spyOn(Uploader.prototype, 'uploadImage').mockResolvedValue('https://wechat/image');
   const add = vi.spyOn(WeChatAPIClient.prototype, 'addDraft').mockResolvedValue('draft');
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(process, 'exit').mockImplementation(code => { throw new Error(`process.exit(${code})`); });
-  await expect(publishDirCommand(root, { all: true })).rejects.toThrow(/process.exit/);
+  await expect(publishDirCommand(root, { all: true, config: path.join(root, 'missing.yml') })).rejects.toThrow(/process.exit/);
   expect(upload).not.toHaveBeenCalled();
   expect(add).not.toHaveBeenCalled();
   fs.rmSync(root, { recursive: true, force: true });
@@ -192,7 +228,8 @@ test('publish-dir --all stops after an unknown write without uploading subsequen
         thumb_media_id: 'existing-cover',
       }] }));
     }
-    vi.mocked(loadConfig).mockReturnValue({ appId: 'isolated-account', appSecret: '', postsDir: '.', assetsDir: root });
+    vi.stubEnv('WECHAT_APP_ID', 'isolated-account');
+    vi.stubEnv('WECHAT_APP_SECRET', 'test-secret');
     const upload = vi.spyOn(Uploader.prototype, 'uploadImage').mockResolvedValue('https://wechat/image');
     const add = vi.spyOn(WeChatAPIClient.prototype, 'addDraft').mockRejectedValue(new UnknownWriteOutcomeError('Add draft'));
     const logs: string[] = [];
@@ -201,7 +238,7 @@ test('publish-dir --all stops after an unknown write without uploading subsequen
     vi.spyOn(console, 'error').mockImplementation(message => errors.push(String(message)));
     vi.spyOn(process, 'exit').mockImplementation(code => { throw new Error(`process.exit(${code})`); });
 
-    await expect(publishDirCommand(root, { all: true })).rejects.toThrow('process.exit(1)');
+    await expect(publishDirCommand(root, { all: true, config: path.join(root, 'missing.yml') })).rejects.toThrow('process.exit(1)');
 
     expect(add).toHaveBeenCalledTimes(1);
     expect(add.mock.calls[0][0][0].title).toBe('01-first');
