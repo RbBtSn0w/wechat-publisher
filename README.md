@@ -8,6 +8,16 @@
 
 把 [wechat-publish-markdown Skill 的安装地址](https://github.com/RbBtSn0w/wechat-publisher/tree/main/skills/wechat-publish-markdown) 发给 Codex，请它安装。装好后在原对话说：「用 `$wechat-publish-markdown` 把刚才那篇稿排成公众号样式，只生成本地预览。」
 
+## 从原稿到公众号预览
+
+已有 Markdown 和配图时，可以直接交给 wechat-pub。它负责公众号排版、处理正文图片并导出 HTML。在支持独立预览的版本上，这一步只需要本地原稿和素材。想把文章送进微信草稿箱时，再选择目标账号并授权写入。
+
+选题也可以来自浮标。浮标让你在选用的 Agent 里查询已保存的公众号数据，核对账号、日期、参考文章和缺失指标。你决定哪条观察值得写、写给谁，在**完成分析的同一段对话**里让 Agent 把文章存为 Markdown。[浮标的分析工作流](https://fubiao.rbbtsn0w.me/#workflow)
+
+稿件保存后，说「帮我排刚才那篇，只要本地预览」。如果需要准备工具，按首篇预览指南操作，再回到原对话说「继续排刚才那篇」。请 Agent 从原路径导出，并把可打开的 HTML 链接放在本次制作回复里。关掉预览后，从同一条回复再次打开即可。[首篇预览与工具准备](#在-mac-上安装-cli-并预览第一篇稿)
+
+文章在微信正式发表后，保留公众号和正式文章链接。等浮标采到对应数据，可以在 Agent 里复盘这篇文章，把你选中的观察带入下一稿。
+
 ## 🌟 核心特性
 
 ### 1. 🚀 自动化发布流
@@ -208,7 +218,7 @@ wechat-pub init \
 
 在交互式终端中可以省略标题、正文、封面或图片列表，CLI 会逐项询问。非交互环境缺少必填值时会直接报错并列出对应参数。已有 `draft.json` 默认不会覆盖；确认覆盖时显式添加 `--force`。
 
-生成后先进行本地验证：
+生成后可以先用 `--dry-run` 在本地验证。单目录和 `--all` 批量试跑都会按正式发布使用的 `limits` 检查文章，试跑无需微信凭证。若发布时用 `--config` 指定配置文件，试跑时也传入同一路径。
 
 ```bash
 wechat-pub publish-dir ./wechat-drafts/my-gallery --dry-run
@@ -242,11 +252,21 @@ WECHAT_APP_SECRET=您的微信AppSecret
   ```bash
   wechat-pub latest 5 --force
   ```
-- **本地预览 (不上传)**：
+- **导出可重新打开的本地预览**（需要支持独立 HTML 的版本）
+
+  ```bash
+  wechat-pub export "_posts/my-post.md" --output "article-preview.html"
+  ```
+
+  在 `_posts/my-post.md` 里用相对路径引用配图时，图片须在原稿所在目录或其子目录中。例如，把图片放在 `_posts/images/photo.png`，正文写 `![配图](images/photo.png)`。
+
+  如果图片放在博客根目录的 `assets/photo.png`，从博客根目录运行上面的命令，正文写 `![配图](/assets/photo.png)`。
+
+- **预检草稿同步**
   ```bash
   wechat-pub sync _posts/my-post.md --dry-run
   ```
-  *转换后的预览文件将生成在当前目录下的 `wechat-debug-[title].html`。*
+  *命令会打印调试 HTML 的位置，供检查同步前的排版。*
   *dry-run 不要求微信凭证；它仍可能访问 Kroki 或外链图片以生成本地预览。*
 - **列表查询**：
   ```bash
