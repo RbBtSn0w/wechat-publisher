@@ -78,14 +78,17 @@ function writeLine(stream: Writable, line: string): Promise<void> {
   });
 }
 
-export async function deliverReceipt<T extends { diagnostics: ReceiptDiagnostic[] }>(receipt: T, destination?: string) {
+export async function deliverReceipt<T extends { diagnostics: ReceiptDiagnostic[] }>(receipt: T, destination?: string, allowPath?: (path: string) => boolean) {
   const failed = (channel: string) => receipt.diagnostics.push({
     severity: 'error', code: 'RECEIPT_OUTPUT_FAILED', message: 'Could not write ' + channel + '. Save this result without repeating the command.',
   });
   const line = () => JSON.stringify(receipt) + '\n';
   let ok = true;
   if (destination) {
-    try { saveNewReceipt(destination, line()); }
+    try {
+      if (allowPath && !allowPath(destination)) throw new Error('Receipt path conflicts with the input directory.');
+      saveNewReceipt(destination, line());
+    }
     catch { failed('the receipt file'); ok = false; }
   }
   try { await writeLine(process.stdout, line()); }

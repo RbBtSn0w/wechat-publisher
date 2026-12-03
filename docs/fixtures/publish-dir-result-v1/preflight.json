@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "account": "synthetic-account",
+  "items": [
+    {
+      "directory": "/workspace/drafts/draft-1",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-1/draft.json",
+        "sha256": "f29d615152462348f4526b80a1b0231d9dd7a1fd8e9ec25b9cd7c0113177dcf4",
+        "resources": []
+      },
+      "status": "unattempted",
+      "stage": "preflight",
+      "draft": null,
+      "diagnostics": [],
+      "nextAction": "review_batch"
+    },
+    {
+      "directory": "/workspace/drafts/draft-2",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-2/draft.json",
+        "sha256": "48ca23c4b7c09e3cdf22eb5abc7299e950695a5182d860866aee8720748819cf",
+        "resources": null
+      },
+      "status": "preflight_failed",
+      "stage": "preflight",
+      "draft": null,
+      "diagnostics": [
+        {
+          "severity": "error",
+          "code": "PREFLIGHT_FAILED",
+          "message": "Check the account configuration, source and referenced media."
+        }
+      ],
+      "nextAction": "correct_input"
+    },
+    {
+      "directory": "/workspace/drafts/draft-10",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-10/draft.json",
+        "sha256": "3a676f9a9c499ef79e6c5925c3dee6630b0c8bc2912c1d06139f6213e340cc5a",
+        "resources": null
+      },
+      "status": "unattempted",
+      "stage": "preflight",
+      "draft": null,
+      "diagnostics": [],
+      "nextAction": "review_batch"
+    }
+  ],
+  "diagnostics": [],
+  "nextAction": "correct_input"
+}

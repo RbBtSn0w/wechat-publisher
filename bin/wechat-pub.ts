@@ -8,7 +8,8 @@ import { syncCommand, syncResult } from '../src/commands/sync';
 import { listCommand } from '../src/commands/list';
 import { initCommand } from '../src/commands/init';
 import { latestCommand } from '../src/commands/latest';
-import { publishDirCommand } from '../src/commands/publish-dir';
+import { receiptOutsideDraftInputs } from '../src/lib/directory-receipt';
+import { publishDirCommand, publishDirResult } from '../src/commands/publish-dir';
 import { exportCommand } from '../src/commands/export';
 import { updateCommand } from '../src/commands/update';
 import { formatErrorWithHints } from '../src/lib/error-hints';
@@ -146,7 +147,25 @@ program
   .option('-d, --dry-run', 'Resolve placeholders and validate only; do not call WeChat API')
   .option('--strict', 'Enforce strict preflight checks (including 2.35:1 cover aspect ratio)')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Return one versioned receipt with ordered directory outcomes')
+  .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (dir, options) => {
+    if (options.json || options.receipt) {
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+      try {
+        const receipt = await publishDirResult(dir, options, controller.signal);
+        const delivered = await deliverReceipt(receipt, options.receipt,
+          destination => receiptOutsideDraftInputs(destination, dir, receipt.items));
+        if (!delivered || !['completed', 'validated'].includes(receipt.status)) process.exitCode = 1;
+      } finally {
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+      }
+      return;
+    }
     await runCommand(() => publishDirCommand(dir, options));
   });
 

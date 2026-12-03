@@ -26,6 +26,8 @@ type ResolveOptions = {
   dryRun: boolean;
   uploader?: Uploader;
   limits?: Partial<SyncLimits>;
+  observeResource?: (file: string, sha256: string) => void;
+  signal?: AbortSignal;
 };
 
 const LOCAL_PREFIX = 'local://';
@@ -86,6 +88,9 @@ async function resolvePermanentMediaId(
   stats: ResolveStats
 ): Promise<string> {
   const bytes = await readValidatedUploadImage(localPath, 'permanent');
+  const fingerprint = createHash('sha256').update(bytes).digest('hex');
+  options.observeResource?.(localPath, fingerprint);
+  options.signal?.throwIfAborted();
   if (options.dryRun) {
     return `DRYRUN_MEDIA_ID_${path.basename(localPath)}`;
   }
@@ -95,7 +100,8 @@ async function resolvePermanentMediaId(
   }
 
   const cacheKey = `perm:${localPath}`;
-  return options.cache.getOrUpload(cacheKey, createHash('sha256').update(bytes).digest('hex'), async () => {
+  return options.cache.getOrUpload(cacheKey, fingerprint, async () => {
+    options.signal?.throwIfAborted();
     const mediaId = await options.uploader!.uploadPermanentImage(localPath, bytes);
     stats.permanentUploadCount += 1;
     return mediaId;
@@ -108,6 +114,9 @@ async function resolveContentImageUrl(
   stats: ResolveStats
 ): Promise<string> {
   const bytes = await readValidatedUploadImage(localPath, 'content');
+  const fingerprint = createHash('sha256').update(bytes).digest('hex');
+  options.observeResource?.(localPath, fingerprint);
+  options.signal?.throwIfAborted();
   if (options.dryRun) {
     return `DRYRUN_URL_${path.basename(localPath)}`;
   }
@@ -117,7 +126,8 @@ async function resolveContentImageUrl(
   }
 
   const cacheKey = `url:${localPath}`;
-  return options.cache.getOrUpload(cacheKey, createHash('sha256').update(bytes).digest('hex'), async () => {
+  return options.cache.getOrUpload(cacheKey, fingerprint, async () => {
+    options.signal?.throwIfAborted();
     const url = await options.uploader!.uploadImage(localPath, bytes);
     stats.contentUploadCount += 1;
     return url;
@@ -238,7 +248,9 @@ export function discoverDraftDirectories(directory: string): string[] {
   return subdirs;
 }
 
-export function readDraftPayloadFromDirectory(directory: string): DraftPayload {
+export interface DirectorySource { path: string; bytes: Buffer }
+
+export function readDraftSource(directory: string): DirectorySource {
   const targetDir = path.resolve(directory);
   if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
     throw new Error(`Directory not found: ${targetDir}`);
@@ -256,11 +268,19 @@ export function readDraftPayloadFromDirectory(directory: string): DraftPayload {
   }
 
   const jsonPath = path.join(targetDir, jsonFiles[0]);
+  return { path: jsonPath, bytes: fs.readFileSync(jsonPath) };
+}
+
+export function readDraftPayloadFromDirectory(directory: string): DraftPayload {
+  return parseDraftPayload(readDraftSource(directory));
+}
+
+export function parseDraftPayload(source: DirectorySource): DraftPayload {
   let payload: unknown;
   try {
-    payload = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+    payload = JSON.parse(source.bytes.toString('utf8'));
   } catch (e: unknown) {
-    throw new Error(`Failed to parse JSON ${jsonPath}: ${e instanceof Error ? e.message : 'invalid JSON'}`);
+    throw new Error(`Failed to parse JSON ${source.path}: ${e instanceof Error ? e.message : 'invalid JSON'}`);
   }
 
   const obj = ensureObject(payload, 'Draft payload');

@@ -270,6 +270,7 @@ WECHAT_APP_SECRET=您的微信AppSecret
   wechat-pub list 10
   ```
 - **目录 DSL 发布（1个 JSON + 图片目录）**：
+  加 `--json` 可按目录核对每一稿的来源、微信确认结果和未尝试项。[目录与批次回执](docs/publish-dir-result.md)
   ```bash
   wechat-pub publish-dir ./wechat-drafts/my-draft
   ```
