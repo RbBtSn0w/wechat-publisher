@@ -23,6 +23,6 @@ A completed write batch has status `completed`. A dry-run uses `validated`. Conf
 
 In machine mode, SIGINT and SIGTERM stop new writes. The CLI waits for an already dispatched call to return or reach its configured timeout, records its outcome, then emits the receipt. A hard kill cannot return an in-process receipt. Cross-session reconciliation is tracked in [#46](https://github.com/RbBtSn0w/wechat-publisher/issues/46).
 
-The optional receipt path must be new. Choose a location outside the discovered draft directories and batch root for a JSON receipt, so future discovery still finds the same payloads. If the file or stdout fails, the [single-draft delivery rules](sync-result.md) preserve the outcomes. Saving the receipt never replays the batch.
+The optional receipt path must be new. Choose a location outside the batch or below its discovery depth for a JSON receipt. The CLI refuses a new JSON that would make the root or a direct child enter or leave the next batch. This includes immediate children reached through directory symlinks. If the file or stdout fails, the [single-draft delivery rules](sync-result.md) preserve the outcomes. Saving the receipt never replays the batch.
 
 The [synthetic input and results](fixtures/publish-dir-result-v1/) cover a single directory, full batch, dry run, local preflight failure, explicit rejection, unknown write, interruption and output failure. The test endpoint runs on loopback.

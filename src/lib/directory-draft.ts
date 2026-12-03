@@ -209,17 +209,17 @@ async function resolveNewspicArticle(
   }
 }
 
+export function draftJsonNames(directory: string): string[] {
+  return fs.readdirSync(directory).filter(name => name.toLowerCase().endsWith('.json'));
+}
+
 export function discoverDraftDirectories(directory: string): string[] {
   const targetDir = path.resolve(directory);
   if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
     throw new Error(`Directory not found: ${targetDir}`);
   }
 
-  const jsonFiles = fs
-    .readdirSync(targetDir)
-    .filter(file => file.toLowerCase().endsWith('.json'));
-
-  if (jsonFiles.length === 1) {
+  if (draftJsonNames(targetDir).length === 1) {
     return [targetDir];
   }
 
@@ -235,10 +235,7 @@ export function discoverDraftDirectories(directory: string): string[] {
     })
     .filter(subDir => {
       try {
-        const jsons = fs
-          .readdirSync(subDir)
-          .filter(f => f.toLowerCase().endsWith('.json'));
-        return jsons.length === 1;
+        return draftJsonNames(subDir).length === 1;
       } catch {
         return false;
       }
@@ -256,10 +253,7 @@ export function readDraftSource(directory: string): DirectorySource {
     throw new Error(`Directory not found: ${targetDir}`);
   }
 
-  const jsonFiles = fs
-    .readdirSync(targetDir)
-    .filter(file => file.toLowerCase().endsWith('.json'))
-    .sort();
+  const jsonFiles = draftJsonNames(targetDir).sort();
 
   if (jsonFiles.length !== 1) {
     throw new Error(

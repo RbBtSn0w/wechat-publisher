@@ -134,3 +134,39 @@ test('a changed local image stops before its upload and retains the preflight re
     expect(calls).toEqual(['token', 'draft/add']);
   });
 }, 30000);
+
+test.each(['child', 'symlink'])('a receipt cannot promote an unselected %s directory into the next batch', async mode => {
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'draft/add') res.end(JSON.stringify({ media_id: 'media-' + JSON.parse(body).articles[0].title }));
+    else res.writeHead(404).end();
+  }, async (root, calls) => {
+    copyInputs(root);
+    const results = mode === 'child' ? path.join(root, 'drafts', 'results') : path.join(root, 'external-results');
+    fs.mkdirSync(results);
+    if (mode === 'symlink') fs.symlinkSync(results, path.join(root, 'drafts', 'linked-results'), 'dir');
+    const file = path.join(results, 'receipt.json');
+    const first = await runCli(root, ['publish-dir', 'drafts', '--all', '--receipt', file]);
+    expect(first.code).toBe(1);
+    const receipt = JSON.parse(first.stdout);
+    expect(receipt.items.map((item: any) => item.draft.mediaId)).toEqual(names.map(name => 'media-' + name));
+    expect(receipt.diagnostics).toContainEqual(expect.objectContaining({ code: 'RECEIPT_OUTPUT_FAILED' }));
+    expect(fs.existsSync(file)).toBe(false);
+    const next = await runCli(root, ['publish-dir', 'drafts', '--all', '--dry-run', '--json']);
+    expect(next.code).toBe(0);
+    expect(JSON.parse(next.stdout).items.map((item: any) => path.basename(item.directory))).toEqual(names);
+    expect(calls).toEqual(['token', 'draft/add', 'draft/add', 'draft/add']);
+  });
+}, 30000);
+
+test('a JSON receipt can be saved below the depth used for directory discovery', async () => {
+  await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
+    copyInputs(root);
+    const receipts = path.join(root, 'drafts', 'results', 'archived');
+    fs.mkdirSync(receipts, { recursive: true });
+    const file = path.join(receipts, 'receipt.json');
+    const cli = await runCli(root, ['publish-dir', 'drafts', '--all', '--dry-run', '--receipt', file]);
+    expect(cli.code).toBe(0);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(JSON.parse(cli.stdout));
+    expect(calls).toEqual([]);
+  });
+}, 30000);

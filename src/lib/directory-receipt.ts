@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { draftJsonNames } from './directory-draft';
 import { DraftOutcome, DraftSource, DraftStage, ReceiptDiagnostic } from './draft-receipt';
 
 type ItemOutcome = Omit<DraftOutcome, 'status' | 'nextAction'> & {
@@ -39,10 +40,20 @@ export function directoryReceipt(run: DirectoryRun, dryRun: boolean) {
   return { schemaVersion: 1, status, account: run.account, items: run.items, diagnostics: run.diagnostics, nextAction };
 }
 
-// A new JSON alongside a payload (or at the --all root) changes which drafts discovery selects on the next run.
-export function receiptOutsideDraftInputs(destination: string, root: string, items: DirectoryItem[]): boolean {
-  if (path.extname(destination).toLowerCase() !== '.json') return true;
+// Discovery selects a directory with exactly one JSON file. Adding the first or second changes membership.
+export function receiptOutsideDraftInputs(destination: string, root: string, all: boolean): boolean {
+  if (path.extname(destination).toLowerCase() !== '.json' || !fs.existsSync(root) || !fs.statSync(root).isDirectory()) return true;
+  const batchRoot = fs.realpathSync(root);
   const parent = fs.realpathSync(path.dirname(path.resolve(destination)));
-  return ![root, ...items.map(item => item.directory)].some(directory =>
-    fs.existsSync(directory) && fs.realpathSync(directory) === parent);
+  if (!all) return parent !== batchRoot;
+
+  const rootCount = draftJsonNames(batchRoot).length;
+  if (parent === batchRoot) return rootCount > 1;
+  if (rootCount === 1) return true; // --all selected the root itself and will not descend.
+  const child = path.dirname(parent) === batchRoot || fs.readdirSync(batchRoot, { withFileTypes: true }).some(entry => {
+    if (!entry.isSymbolicLink()) return false;
+    try { return fs.realpathSync(path.join(batchRoot, entry.name)) === parent; }
+    catch { return false; } // Discovery also skips dangling or inaccessible links.
+  });
+  return !child || draftJsonNames(parent).length > 1;
 }

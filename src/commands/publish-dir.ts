@@ -27,7 +27,7 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
     try {
       const receipt = await publishDirResult(directory, options, controller.signal);
       const delivered = await deliverReceipt(receipt, options.receipt,
-        destination => receiptOutsideDraftInputs(destination, directory, receipt.items));
+        destination => receiptOutsideDraftInputs(destination, directory, Boolean(options.all)));
       if (!delivered || !['completed', 'validated'].includes(receipt.status)) process.exitCode = 1;
     } finally {
       process.off('SIGINT', stop);
