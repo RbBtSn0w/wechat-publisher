@@ -94,7 +94,8 @@ export async function deliverReceipt<T extends { diagnostics: ReceiptDiagnostic[
   try { await writeLine(process.stdout, line()); }
   catch {
     failed('stdout');
-    await writeLine(process.stderr, line());
+    // Piped confirmation input does not echo a newline after the stderr prompt.
+    await writeLine(process.stderr, '\n' + line());
     ok = false;
   }
   return ok;
