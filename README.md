@@ -129,19 +129,19 @@ CLI 需要 Node.js 22.14.0 或更高版本。如果命令不存在或 Node.js �
 npx --yes @rbbtsn0w/wechat-publisher@latest export --help
 ```
 
-如果 `--output` 的说明包含 `standalone HTML preview`，在原稿所在目录运行以下命令，把 `article.md` 换成实际文件名。
+如果 `--output` 的说明包含 `standalone HTML preview`，在博客根目录运行下面的示例，把 `_posts/article.md` 换成实际原稿路径。正文里的 `/assets/photo.png` 从博客根目录查找，`images/photo.png` 从原稿所在目录查找。独立 Markdown 稿使用随稿配图时，可以在原稿目录运行，把输入改为 `article.md`。
 
 ```bash
-npx --yes @rbbtsn0w/wechat-publisher@latest export "article.md" --output "article-preview.html" &&
+npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "article-preview.html" &&
   open "article-preview.html"
 ```
 
 #### 正式版尚未包含修复时，用 PR 预览包
 
-如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。打开 [首篇预览的已验证包记录](https://github.com/RbBtSn0w/wechat-publisher/issues/43)，选一份仍可下载的 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 对照该包回执核对 SHA-256。把包路径换成下载文件的绝对路径，在同一篇原稿所在目录运行以下命令。
+如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。打开 [首篇预览的已验证包记录](https://github.com/RbBtSn0w/wechat-publisher/issues/43)，选一份仍可下载的 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 对照该包回执核对 SHA-256。把包路径换成下载文件的绝对路径，在上一步选定的工作目录用同一份原稿继续。
 
 ```bash
-npx --yes --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "article.md" --output "article-preview.html" &&
+npx --yes --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "_posts/article.md" --output "article-preview.html" &&
   open "article-preview.html"
 ```
 
@@ -154,7 +154,7 @@ npm install --global --prefix "$HOME/.local" @rbbtsn0w/wechat-publisher &&
   "$HOME/.local/bin/wechat-pub" export --help
 ```
 
-之后可以直接用 `"$HOME/.local/bin/wechat-pub"` 运行命令。如果 npm 的全局安装目录对当前账户可写，也可以用 `npm install -g @rbbtsn0w/wechat-publisher`。遇到 `EACCES` 时，可以改用上面的用户目录安装，或回到原稿目录用 `npx` 继续导出。
+之后可以直接用 `"$HOME/.local/bin/wechat-pub"` 运行命令。如果 npm 的全局安装目录对当前账户可写，也可以用 `npm install -g @rbbtsn0w/wechat-publisher`。遇到 `EACCES` 时，可以改用上面的用户目录安装，或在相同的工作目录用 `npx` 继续导出。
 
 #### 从源码安装（适合开发者）
 ```bash
