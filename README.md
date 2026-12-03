@@ -10,7 +10,7 @@
 
 选题也可以来自浮标。浮标让你在选用的 Agent 里查询已保存的公众号数据，核对账号、日期、参考文章和缺失指标。你决定哪条观察值得写、写给谁，在**完成分析的同一段对话**里让 Agent 把文章存为 Markdown。[浮标的分析工作流](https://fubiao.rbbtsn0w.me/#workflow)
 
-稿件保存后，说「帮我排刚才那篇，只要本地预览」。如果需要准备工具，按首篇预览指南操作，再回到原对话说「继续排刚才那篇」。请 Agent 从原路径导出，并把可打开的 HTML 链接放在本次制作回复里。关掉预览后，从同一条回复再次打开即可。[首篇预览与工具准备](#在-mac-上安装-cli-并预览第一篇稿)
+稿件保存后，说「帮我排刚才那篇，只要本地预览」。如果需要准备工具，按首篇预览指南操作，再回到原对话说「继续排刚才那篇」。请 Agent 从原路径导出，并把可打开的 HTML 链接放在本次制作回复里。关掉预览后，从同一条回复再次打开即可。[首篇预览与工具准备](#1-在-mac-上预览第一篇稿)
 
 文章在微信正式发表后，保留公众号和正式文章链接。等浮标采到对应数据，可以在 Agent 里复盘这篇文章，把你选中的观察带入下一稿。
 
@@ -102,7 +102,9 @@ Feature/Fix branch -> reviewed squash PR -> main
  (Permanent Imgs)    (Final Post)
 ```
 
-## 🚀 快速开始
+## 手动使用 CLI
+
+<a id="在-mac-上安装-cli-并预览第一篇稿"></a>
 
 ### 1. 在 Mac 上预览第一篇稿
 
@@ -136,7 +138,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "article.md" --output "articl
 
 #### 正式版尚未包含修复时，用 PR 预览包
 
-如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。到 [UTF-8 修复 PR](https://github.com/RbBtSn0w/wechat-publisher/pull/48) 的预览卡片下载 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 核对 SHA-256。把包路径换成下载文件的绝对路径，在同一篇原稿所在目录运行以下命令。
+如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。打开 [首篇预览的已验证包记录](https://github.com/RbBtSn0w/wechat-publisher/issues/43)，选一份仍可下载的 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 对照该包回执核对 SHA-256。把包路径换成下载文件的绝对路径，在同一篇原稿所在目录运行以下命令。
 
 ```bash
 npx --yes --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "article.md" --output "article-preview.html" &&
