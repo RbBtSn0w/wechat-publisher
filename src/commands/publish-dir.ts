@@ -10,15 +10,31 @@ import {
   DirectorySource, discoverDraftDirectories, parseDraftPayload, parseLocalPlaceholder,
   readDraftSource, resolveDraftPayloadMedia, resolveLocalFile,
 } from '../lib/directory-draft';
-import { confirmedDraft, draftFailure, validatedDraft } from '../lib/draft-receipt';
-import { directoryReceipt, DirectoryItem, DirectoryRun, pendingDirectory } from '../lib/directory-receipt';
+import { confirmedDraft, deliverReceipt, draftFailure, validatedDraft } from '../lib/draft-receipt';
+import { directoryReceipt, DirectoryItem, DirectoryRun, pendingDirectory, receiptOutsideDraftInputs } from '../lib/directory-receipt';
 import { formatErrorWithHints } from '../lib/error-hints';
 import { runPreflightCheck } from '../lib/preflight';
 import { AppConfig } from '../types';
 
-interface PublishDirOptions { all?: boolean; dryRun?: boolean; config?: string; strict?: boolean }
+interface PublishDirOptions { all?: boolean; dryRun?: boolean; config?: string; strict?: boolean; json?: boolean; receipt?: string }
 
 export async function publishDirCommand(directory: string, options: PublishDirOptions) {
+  if (options.json || options.receipt) {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    try {
+      const receipt = await publishDirResult(directory, options, controller.signal);
+      const delivered = await deliverReceipt(receipt, options.receipt,
+        destination => receiptOutsideDraftInputs(destination, directory, receipt.items));
+      if (!delivered || !['completed', 'validated'].includes(receipt.status)) process.exitCode = 1;
+    } finally {
+      process.off('SIGINT', stop);
+      process.off('SIGTERM', stop);
+    }
+    return;
+  }
   try { await runDirectories(directory, options); }
   catch (err: unknown) {
     console.error(formatErrorWithHints(err instanceof Error ? err.message : 'Unknown failure'));
@@ -26,7 +42,7 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
   }
 }
 
-export async function publishDirResult(directory: string, options: PublishDirOptions, signal?: AbortSignal) {
+async function publishDirResult(directory: string, options: PublishDirOptions, signal?: AbortSignal) {
   const run: DirectoryRun = { items: [], account: null, diagnostics: [], stage: 'preflight' };
   try { await runDirectories(directory, options, run, signal); }
   catch (error) {
