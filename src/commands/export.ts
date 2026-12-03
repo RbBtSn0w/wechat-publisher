@@ -29,7 +29,7 @@ class ExportInputError extends Error {}
 
 interface ExportReport {
   sha256: string | null;
-  artifact: { path: string } | null;
+  artifact: { path: string; sha256: string } | null;
   issues: PreflightIssue[];
   errorCode: ExportErrorCode;
 }
@@ -286,7 +286,9 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
       '',
     ].join('\n');
     fs.writeFileSync(outPath, previewHtml, 'utf8');
-    if (report) report.artifact = { path: outPath };
+    if (report) {
+      report.artifact = { path: outPath, sha256: createHash('sha256').update(previewHtml, 'utf8').digest('hex') };
+    }
     log(`✅ Saved formatted HTML to: ${outPath}`);
   }
 

@@ -50,6 +50,10 @@
       "properties": {
         "path": {
           "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       }
     },

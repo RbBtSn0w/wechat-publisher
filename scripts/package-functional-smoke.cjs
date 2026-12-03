@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const [packageRoot, fixtures] = process.argv.slice(2);
@@ -75,11 +76,29 @@ function verifyRendered(html) {
   assert.equal(exported.schemaVersion, 1);
   assert.equal(exported.status, 'exported');
   assert.equal(exported.source.path, source);
-  assert.equal(exported.source.sha256, require('node:crypto').createHash('sha256').update(fs.readFileSync(source)).digest('hex'));
+  assert.equal(exported.source.sha256, createHash('sha256').update(fs.readFileSync(source)).digest('hex'));
   assert.equal(exported.artifact.path, output);
+  assert.equal(exported.artifact.sha256, createHash('sha256').update(fs.readFileSync(output)).digest('hex'));
   assert.match(machine.stderr, /preflight/i);
   assert.equal(exported.nextAction, 'open_preview');
   assert.deepEqual(fs.readFileSync(output, 'utf8'), html);
+
+  const contract = path.join(packageRoot, 'docs', 'fixtures', 'export-result-v1');
+  const preview = path.join(fixtures, 'preview.html');
+  fs.copyFileSync(path.join(contract, 'article.md'), path.join(fixtures, 'article.md'));
+  for (const [example, filename, exitCode] of [['exported', 'article.md', 0], ['failed', 'missing.md', 1]]) {
+    const input = path.join(fixtures, filename);
+    const expected = JSON.parse(fs.readFileSync(path.join(contract, example + '.json'), 'utf8'));
+    assert.equal(expected.source.path, '/workspace/' + filename);
+    expected.source.path = input;
+    if (expected.artifact) {
+      assert.equal(expected.artifact.path, '/workspace/preview.html');
+      expected.artifact.path = preview;
+    }
+    const run = spawnSync(process.execPath, [cli, 'export', input, '--output', preview, '--json'], { encoding: 'utf8' });
+    assert.equal(run.status, exitCode, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), expected);
+  }
 
   function checkFailure(args, code) {
     const processResult = spawnSync(process.execPath, [cli, 'export', source, ...args, '--json'], { encoding: 'utf8' });
@@ -96,7 +115,7 @@ function verifyRendered(html) {
   checkFailure(['--output', source], 'OUTPUT_ERROR');
   const missingOutput = checkFailure([], 'INPUT_ERROR');
   assert.match(missingOutput.diagnostics[0].message, /requires --output/);
-  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
+  assert.equal(createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
   fs.writeFileSync(source, 'Synthetic [TODO]');
   const failedPreflight = checkFailure(['--output', output, '--strict'], 'PREFLIGHT_FAILED');
   assert.ok(failedPreflight.diagnostics.some(issue => issue.code === 'PREFLIGHT' && issue.line === 1));
