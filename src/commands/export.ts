@@ -31,11 +31,13 @@ interface ExportReport {
   sha256: string | null;
   artifact: { path: string; sha256: string } | null;
   issues: PreflightIssue[];
+  clipboard?: { status: 'unattempted' | 'confirmed' | 'failed'; platform: string };
+  outputFailed?: boolean;
   errorCode: ExportErrorCode;
 }
 
 const exportErrorMessages: Record<ExportErrorCode, string> = {
-  INPUT_ERROR: 'Check the Markdown file and supply --output without --clip.',
+  INPUT_ERROR: 'Check the Markdown file and the requested destination.',
   RENDER_ERROR: 'Check the Markdown content and rendering options.',
   MEDIA_ERROR: 'Check the referenced local media paths and image types.',
   PREFLIGHT_FAILED: 'Resolve the preflight findings and try again.',
@@ -49,9 +51,10 @@ export function exportCommand(targetPath: string, options: ExportCommandOptions 
 export async function exportResult(targetPath: string, options: ExportCommandOptions) {
   const sourcePath = path.resolve(targetPath);
   const report: ExportReport = { sha256: null, artifact: null, issues: [], errorCode: 'INPUT_ERROR' };
+  if (options.clip) report.clipboard = { status: 'unattempted', platform: process.platform };
   let failure: { code: ExportErrorCode; message: string } | undefined;
   try {
-    if (!options.output || options.clip) throw new ExportInputError('JSON export requires --output and cannot use --clip.');
+    if (!options.output && !options.clip) throw new ExportInputError('JSON export requires --output or --clip.');
     await runExport(sourcePath, options, report);
   } catch (error) {
     failure = {
@@ -65,6 +68,23 @@ export async function exportResult(targetPath: string, options: ExportCommandOpt
   const diagnostics = report.issues.map(issue => ({ ...issue, code: 'PREFLIGHT' }));
   if (failure) {
     diagnostics.push({ severity: 'error', ...failure });
+  }
+  if (report.clipboard) {
+    if (report.outputFailed) diagnostics.push({ severity: 'error', code: 'OUTPUT_ERROR', message: exportErrorMessages.OUTPUT_ERROR });
+    if (report.clipboard.status === 'failed') diagnostics.push({
+      severity: 'error', code: 'CLIPBOARD_ERROR', message: 'Rich-text copy failed. Export an HTML file or check clipboard support.',
+    });
+    const copied = report.clipboard.status === 'confirmed';
+    const partial = (copied && report.outputFailed) || (!copied && report.artifact !== null);
+    let nextAction = 'correct_input_or_output';
+    if (copied) nextAction = 'paste_into_editor';
+    else if (report.artifact) nextAction = 'open_preview';
+    else if (report.clipboard.status === 'failed' && !report.outputFailed) nextAction = 'export_to_file';
+    return {
+      schemaVersion: 2, status: partial ? 'partial' : copied ? 'copied' : 'failed',
+      source: { path: sourcePath, sha256: report.sha256 }, artifact: report.artifact,
+      clipboard: report.clipboard, diagnostics, nextAction,
+    };
   }
   return {
     schemaVersion: 1,
@@ -265,39 +285,33 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
   // 4. Output / Clipboard
   if (options.output) {
     if (report) report.errorCode = 'OUTPUT_ERROR';
-    const outPath = path.resolve(process.cwd(), options.output);
-    if (fs.existsSync(outPath)) {
-      const source = fs.statSync(sourcePath);
-      const output = fs.statSync(outPath);
-      if (source.dev === output.dev && source.ino === output.ino) throw new Error('Output must not overwrite the source file.');
+    try {
+      const artifact = writePreview(options.output, sourcePath, finalHtml);
+      if (report) report.artifact = artifact;
+      log(`✅ Saved formatted HTML to: ${artifact.path}`);
+    } catch (error) {
+      if (!report?.clipboard) throw error;
+      report.outputFailed = true;
+      log(exportErrorMessages.OUTPUT_ERROR);
     }
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    const previewHtml = [
-      '<!doctype html>',
-      '<html>',
-      '<head>',
-      '<meta charset="utf-8">',
-      '<title>WeChat article preview</title>',
-      '</head>',
-      '<body>',
-      finalHtml,
-      '</body>',
-      '</html>',
-      '',
-    ].join('\n');
-    fs.writeFileSync(outPath, previewHtml, 'utf8');
-    if (report) {
-      report.artifact = { path: outPath, sha256: createHash('sha256').update(previewHtml, 'utf8').digest('hex') };
-    }
-    log(`✅ Saved formatted HTML to: ${outPath}`);
   }
 
   if (options.clip) {
     log('📋 Copying rich-text HTML into system clipboard...');
-    const clipResult = await copyRichTextToClipboard(finalHtml);
+    let clipResult;
+    try {
+      clipResult = await copyRichTextToClipboard(finalHtml);
+    } catch (error) {
+      if (!report?.clipboard) throw error;
+      report.clipboard.status = 'failed';
+      return;
+    }
+    if (report?.clipboard) {
+      report.clipboard = { status: clipResult.success ? 'confirmed' : 'failed', platform: clipResult.platform };
+    }
     if (clipResult.success) {
       log('🎉 Success! Rich-text copied to clipboard. You can now paste (⌘+V) directly into WeChat Official Account editor.');
-    } else {
+    } else if (!report) {
       throw new Error(`Failed to copy rich-text to clipboard: ${clipResult.error}`);
     }
   }
@@ -306,4 +320,29 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
     log(`\n✨ Rendered ${finalHtml.length} bytes of WeChat inline HTML with ${footnotes.length} footnotes.`);
     log('💡 Tip: pass --clip to copy directly to clipboard, or -o output.html to save.');
   }
+}
+
+function writePreview(destination: string, sourcePath: string, finalHtml: string) {
+  const outPath = path.resolve(destination);
+  if (fs.existsSync(outPath)) {
+    const source = fs.statSync(sourcePath);
+    const output = fs.statSync(outPath);
+    if (source.dev === output.dev && source.ino === output.ino) throw new Error('Output must not overwrite the source file.');
+  }
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const previewHtml = [
+    '<!doctype html>',
+    '<html>',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<title>WeChat article preview</title>',
+    '</head>',
+    '<body>',
+    finalHtml,
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+  fs.writeFileSync(outPath, previewHtml, 'utf8');
+  return { path: outPath, sha256: createHash('sha256').update(previewHtml, 'utf8').digest('hex') };
 }

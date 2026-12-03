@@ -100,6 +100,31 @@ function verifyRendered(html) {
     assert.deepEqual(JSON.parse(run.stdout), expected);
   }
 
+  const clipContract = path.join(packageRoot, 'docs', 'fixtures', 'clipboard-result-v2');
+  const clipSource = path.join(fixtures, 'article.md');
+  const helperDir = path.join(fixtures, 'isolated-clipboard');
+  fs.mkdirSync(helperDir);
+  const captured = path.join(helperDir, 'request');
+  fs.writeFileSync(path.join(helperDir, 'osascript'), '#!/bin/sh\n/bin/cat > "$CLIP_CAPTURE"\nexit "$CLIP_EXIT"\n', { mode: 0o700 });
+  for (const [example, save, fail, exit] of [
+    ['copied', false, false, 0], ['failed', false, true, 1], ['partial', true, true, 1],
+  ]) {
+    // Non-macOS has no supported clipboard backend. Unit tests cover the confirmation contract on every OS.
+    if (process.platform !== 'darwin' && !fail) continue;
+    const expected = JSON.parse(fs.readFileSync(path.join(clipContract, example + '.json'), 'utf8'));
+    expected.source.path = clipSource;
+    expected.clipboard.platform = process.platform;
+    if (expected.artifact) expected.artifact.path = preview;
+    const args = [cli, 'export', clipSource, '--clip', '--json', ...(save ? ['--output', preview] : [])];
+    const run = spawnSync(process.execPath, args, { encoding: 'utf8', env: {
+      ...process.env, PATH: helperDir, CLIP_CAPTURE: captured, CLIP_EXIT: fail ? '1' : '0',
+    } });
+    assert.equal(run.status, exit, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), expected);
+    if (process.platform === 'darwin') assert.match(fs.readFileSync(captured, 'utf8'), /^set the clipboard to «data HTML[0-9a-f]+»\n$/);
+  }
+
+
   function checkFailure(args, code) {
     const processResult = spawnSync(process.execPath, [cli, 'export', source, ...args, '--json'], { encoding: 'utf8' });
     assert.equal(processResult.status, 1, processResult.stderr);
