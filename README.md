@@ -204,7 +204,7 @@ wechat-pub init \
 
 在交互式终端中可以省略标题、正文、封面或图片列表，CLI 会逐项询问。非交互环境缺少必填值时会直接报错并列出对应参数。已有 `draft.json` 默认不会覆盖；确认覆盖时显式添加 `--force`。
 
-生成后先进行本地验证：
+生成后可以先用 `--dry-run` 在本地验证。单目录和 `--all` 批量试跑都会按正式发布使用的 `limits` 检查文章，试跑无需微信凭证。若发布时用 `--config` 指定配置文件，试跑时也传入同一路径。
 
 ```bash
 wechat-pub publish-dir ./wechat-drafts/my-gallery --dry-run
