@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { AppConfig } from '../types';
-import { checkBusinessError, requireWriteField, responseObject, UnknownWriteOutcomeError } from './write-outcome';
+import { checkBusinessError, requireWriteField, responseObject, WeChatHttpRejectedError, UnknownWriteOutcomeError } from './write-outcome';
 export { UnknownWriteOutcomeError } from './write-outcome';
 
 export class WeChatAPIClient {
@@ -41,7 +41,7 @@ export class WeChatAPIClient {
     } catch (error) {
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
       if (status === undefined || status === 408 || status >= 500) throw new UnknownWriteOutcomeError(operation);
-      throw new Error(`${operation}: request failed (HTTP ${status}).`);
+      throw new WeChatHttpRejectedError(operation, status);
     }
     checkBusinessError(response.data, operation);
     const data = responseObject(response.data);

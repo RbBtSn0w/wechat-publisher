@@ -18,6 +18,13 @@ export class WeChatRejectedError extends Error {
   }
 }
 
+export class WeChatHttpRejectedError extends Error {
+  constructor(operation: string, readonly status: number) {
+    super(`${operation}: request failed (HTTP ${status}).`);
+    this.name = 'WeChatHttpRejectedError';
+  }
+}
+
 export function responseObject(data: unknown): Record<string, unknown> | null {
   return data !== null && typeof data === 'object' && !Array.isArray(data)
     ? data as Record<string, unknown> : null;

@@ -69,6 +69,20 @@ function verifyRendered(html) {
   assert.ok(Buffer.from(embedded[1], 'base64').equals(png), 'Exported image bytes differ');
   assert.ok(!html.includes('src="local://'));
 
+  const syncFixtures = path.join(packageRoot, 'docs', 'fixtures', 'sync-result-v1');
+  const syncRoot = path.join(fixtures, 'sync');
+  fs.mkdirSync(syncRoot);
+  for (const name of ['article.md', 'cover.png']) fs.copyFileSync(path.join(syncFixtures, name), path.join(syncRoot, name));
+  fs.writeFileSync(path.join(syncRoot, 'wechat.config.yml'), 'appId: synthetic-account\nassetsDir: .\n');
+  const validated = spawnSync(process.execPath, [cli, 'sync', 'article.md', '--dry-run', '--receipt', 'receipt.json'], {
+    cwd: syncRoot, encoding: 'utf8', env: { PATH: process.env.PATH },
+  });
+  assert.equal(validated.status, 0, validated.stderr);
+  const expectedSync = JSON.parse(fs.readFileSync(path.join(syncFixtures, 'validated.json'), 'utf8'));
+  expectedSync.source.path = path.join(fs.realpathSync(syncRoot), 'article.md');
+  assert.deepEqual(JSON.parse(validated.stdout), expectedSync);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(syncRoot, 'receipt.json'), 'utf8')), expectedSync);
+
   fs.writeFileSync(source, '![Missing image](local://missing.png)');
   const rejectedOutput = path.join(fixtures, 'rejected.html');
   const rejected = spawnSync(process.execPath, [cli, 'export', source, '--output', rejectedOutput, '--strict'], { encoding: 'utf8' });

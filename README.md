@@ -264,6 +264,7 @@ WECHAT_APP_SECRET=您的微信AppSecret
   ```
   *命令会打印调试 HTML 的位置，供检查同步前的排版。*
   *dry-run 不要求微信凭证；它仍可能访问 Kroki 或外链图片以生成本地预览。*
+  单稿需要机器回执时加 `--json`。回执包含原稿摘要、草稿身份及下一步。[单稿回执与公开样例](docs/sync-result.md)
 - **列表查询**：
   ```bash
   wechat-pub list 10
