@@ -254,6 +254,10 @@ WECHAT_APP_SECRET=您的微信AppSecret
   wechat-pub export "_posts/my-post.md" --output "article-preview.html"
   ```
 
+  在 `_posts/my-post.md` 里用相对路径引用配图时，图片须在原稿所在目录或其子目录中。例如，把图片放在 `_posts/images/photo.png`，正文写 `![配图](images/photo.png)`。
+
+  如果图片放在博客根目录的 `assets/photo.png`，从博客根目录运行上面的命令，正文写 `![配图](/assets/photo.png)`。
+
 - **预检草稿同步**
   ```bash
   wechat-pub sync _posts/my-post.md --dry-run
