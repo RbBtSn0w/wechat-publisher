@@ -97,3 +97,23 @@ test('an uncertain forced update keeps its status and is never replayed', async 
     expect(calls).toEqual(['token', 'draft/batchget', 'material/add_material', 'draft/update']);
   });
 }, 30000);
+
+test('piped overwrite confirmation leaves a standalone fallback receipt when stdout fails', async () => {
+  await withDraftEndpoint((route, _body, res) => {
+    if (route === 'draft/batchget') res.end('{"item":[{"media_id":"synthetic-draft","content":{"news_item":[{"title":"Synthetic field notes"}]}}]}');
+    else if (route === 'draft/update') res.end('{"errcode":0}');
+    else res.writeHead(404).end();
+  }, async (root, calls) => {
+    fs.writeFileSync(path.join(root, 'article.md'), manuscript);
+    fs.writeFileSync(path.join(root, 'cover.png'), validPng);
+    const cli = await runCli(root, ['sync', 'article.md', '--json'], 'y\n', true);
+    expect(cli.code).toBe(1);
+    expect(cli.stderr).toContain('Overwrite?');
+    const lastLine = cli.stderr.trimEnd().split('\n').at(-1)!;
+    expect(JSON.parse(lastLine)).toMatchObject({
+      status: 'updated', draft: { mediaId: 'synthetic-draft', index: 0 },
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'RECEIPT_OUTPUT_FAILED' })]),
+    });
+    expect(calls).toEqual(['token', 'draft/batchget', 'material/add_material', 'draft/update']);
+  });
+}, 30000);
