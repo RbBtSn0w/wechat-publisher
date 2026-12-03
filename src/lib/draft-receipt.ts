@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { UnknownWriteOutcomeError, WeChatHttpRejectedError, WeChatRejectedError } from './write-outcome';
 
-export interface ReceiptDiagnostic { severity: 'info' | 'warning' | 'error'; code: string; message: string }
+export interface ReceiptDiagnostic { severity: 'info' | 'warning' | 'error'; code: string; message: string; line?: number }
 export type DraftStage = 'preflight' | 'lookup' | 'assets' | 'draft';
 type DraftStatus = 'validated' | 'created' | 'updated' | 'cancelled' | 'preflight_failed' | 'failed' | 'rejected' | 'uncertain';
 type DraftAction = 'review_draft' | 'request_write' | 'keep_existing' | 'correct_input' | 'check_account' |

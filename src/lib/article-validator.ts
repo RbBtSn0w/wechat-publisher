@@ -65,8 +65,8 @@ export function validateArticle(
 }
 
 export class ArticleValidationError extends Error {
-  constructor(public readonly diagnostics: ConversionDiagnostic[]) {
-    super(diagnostics.map(diagnostic => diagnostic.message).join(' '));
+  constructor(public readonly diagnostics: ConversionDiagnostic[], message = diagnostics.map(diagnostic => diagnostic.message).join(' ')) {
+    super(message);
     this.name = 'ArticleValidationError';
   }
 }

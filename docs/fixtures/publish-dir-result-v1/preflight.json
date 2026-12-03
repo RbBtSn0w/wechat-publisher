@@ -33,6 +33,11 @@
           "severity": "error",
           "code": "PREFLIGHT_FAILED",
           "message": "Check the account configuration, source and referenced media."
+        },
+        {
+          "severity": "error",
+          "code": "DRAFT_PAYLOAD_INVALID",
+          "message": "Draft payload.articles must be a non-empty array."
         }
       ],
       "nextAction": "correct_input"

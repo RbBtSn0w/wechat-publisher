@@ -170,3 +170,26 @@ test('a JSON receipt can be saved below the depth used for directory discovery',
     expect(calls).toEqual([]);
   });
 }, 30000);
+
+test.each(['empty', 'invalid-json', 'warning', 'strict-warning', 'placeholder'])(
+  'machine receipts retain safe input diagnostics (%s)', async scenario => {
+    await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
+      copyInputs(root);
+      const file = path.join(root, 'drafts', names[0], 'draft.json');
+      const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
+      payload.articles[0].content = '<p>ephemeral-test-secret ' + (scenario === 'placeholder' ? '[TODO]' : '[TBD]') + '</p>';
+      const text = scenario === 'empty' ? '{"articles":[]}' : scenario === 'invalid-json' ? '{ephemeral-test-secret}' : JSON.stringify(payload);
+      fs.writeFileSync(file, text);
+      const cli = await runCli(root, ['publish-dir', 'drafts/draft-1', '--dry-run', '--json', ...(scenario === 'strict-warning' ? ['--strict'] : [])]);
+      expect(cli.stdout + cli.stderr).not.toContain('ephemeral-test-secret');
+      const item = JSON.parse(cli.stdout).items[0];
+      expect(cli.code).toBe(scenario === 'warning' ? 0 : 1);
+      if (scenario === 'empty') expect(item.diagnostics).toContainEqual(expect.objectContaining({ code: 'DRAFT_PAYLOAD_INVALID', message: 'Draft payload.articles must be a non-empty array.' }));
+      else if (scenario === 'invalid-json') expect(item.diagnostics).toContainEqual(expect.objectContaining({ code: 'DRAFT_JSON_INVALID', message: 'Correct the JSON syntax in the draft payload.' }));
+      else expect(item.diagnostics).toContainEqual(expect.objectContaining({
+        code: 'ARTICLE_PREFLIGHT', severity: scenario === 'placeholder' ? 'error' : 'warning',
+        line: 1, message: expect.stringMatching(scenario === 'placeholder' ? /article 1.*TODO/i : /article 1.*TBD/i),
+      }));
+      expect(calls).toEqual([]);
+    });
+  }, 30000);

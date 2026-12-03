@@ -6,9 +6,9 @@ import { Uploader } from './uploader';
 import { readValidatedUploadImage } from './media';
 import { findResourceOccurrences } from './parser';
 import { replaceSourceRegions } from './source-regions';
-import { runPreflightCheck } from './preflight';
-import { assertValidArticle } from './article-validator';
-import { SyncLimits } from '../types';
+import { PreflightIssue, runPreflightCheck } from './preflight';
+import { ArticleValidationError, assertValidArticle } from './article-validator';
+import { ConversionDiagnostic, SyncLimits } from '../types';
 
 type DraftPayload = {
   articles: Record<string, unknown>[];
@@ -32,16 +32,34 @@ type ResolveOptions = {
 
 const LOCAL_PREFIX = 'local://';
 
+function invalidPayload(safeMessage: string, humanMessage = safeMessage, code = 'DRAFT_PAYLOAD_INVALID') {
+  return new ArticleValidationError([{ severity: 'error', code, message: safeMessage }], humanMessage);
+}
+
+export function directoryPreflightDiagnostics(issues: PreflightIssue[], articleIndex: number): ConversionDiagnostic[] {
+  return issues.map(issue => {
+    let message = issue.message;
+    // Cover decoder errors can contain arbitrary paths and native-library error text.
+    if (issue.field === 'cover') {
+      if (message.startsWith('Cover aspect ratio mismatch')) message = 'Use a cover with a 2.35:1 aspect ratio.';
+      else if (message.startsWith('Cover image size')) message = 'Reduce the cover image to the recommended 2 MB.';
+      else message = 'Check that the cover file is readable and has valid dimensions.';
+    }
+    return { severity: issue.severity, code: 'ARTICLE_PREFLIGHT', line: issue.line,
+      message: 'Article ' + (articleIndex + 1) + ': ' + message };
+  });
+}
+
 function ensureObject(input: unknown, field: string): Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error(`${field} must be an object.`);
+    throw invalidPayload(`${field} must be an object.`);
   }
   return input as Record<string, unknown>;
 }
 
 function ensureString(input: unknown, field: string): string {
   if (typeof input !== 'string' || input.trim().length === 0) {
-    throw new Error(`${field} must be a non-empty string.`);
+    throw invalidPayload(`${field} must be a non-empty string.`);
   }
   return input;
 }
@@ -50,7 +68,7 @@ export function parseLocalPlaceholder(input: string): string | null {
   if (!input.startsWith(LOCAL_PREFIX)) return null;
   const relPath = input.slice(LOCAL_PREFIX.length).trim();
   if (!relPath) {
-    throw new Error(`Invalid local placeholder "${input}".`);
+    throw invalidPayload('Use a local:// placeholder with a relative image path.', `Invalid local placeholder "${input}".`, 'DRAFT_MEDIA_INVALID');
   }
   return relPath;
 }
@@ -58,17 +76,17 @@ export function parseLocalPlaceholder(input: string): string | null {
 export function resolveLocalFile(directory: string, placeholder: string): string {
   const relPath = parseLocalPlaceholder(placeholder);
   if (!relPath) {
-    throw new Error(`Expected local placeholder, got "${placeholder}".`);
+    throw invalidPayload('Use a local:// placeholder for a local image.', `Expected local placeholder, got "${placeholder}".`, 'DRAFT_MEDIA_INVALID');
   }
 
   const baseDir = path.resolve(directory);
   const absPath = path.resolve(baseDir, relPath);
   const rel = path.relative(baseDir, absPath);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`Local placeholder path escapes directory: "${placeholder}".`);
+    throw invalidPayload('Keep the referenced image inside its draft directory.', `Local placeholder path escapes directory: "${placeholder}".`, 'DRAFT_MEDIA_INVALID');
   }
   if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
-    throw new Error(`Referenced local file not found: ${absPath}`);
+    throw invalidPayload('Add the referenced local image to its draft directory.', `Referenced local file not found: ${absPath}`, 'DRAFT_MEDIA_INVALID');
   }
 
   // Canonical path containment: verify symlink target does not escape baseDir
@@ -76,7 +94,7 @@ export function resolveLocalFile(directory: string, placeholder: string): string
   const realFilePath = fs.realpathSync(absPath);
   const realRel = path.relative(realBaseDir, realFilePath);
   if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
-    throw new Error(`Local placeholder targets file outside directory: "${placeholder}".`);
+    throw invalidPayload('Keep the referenced image inside its draft directory.', `Local placeholder targets file outside directory: "${placeholder}".`, 'DRAFT_MEDIA_INVALID');
   }
 
   return realFilePath;
@@ -157,7 +175,7 @@ function normalizeArticleType(article: Record<string, unknown>, index: number): 
   const raw = article.article_type;
   const type = (typeof raw === 'string' ? raw : 'news').trim().toLowerCase();
   if (type !== 'news' && type !== 'newspic') {
-    throw new Error(`articles[${index}].article_type must be "news" or "newspic".`);
+    throw invalidPayload(`articles[${index}].article_type must be "news" or "newspic".`);
   }
   article.article_type = type;
   return type;
@@ -189,10 +207,10 @@ async function resolveNewspicArticle(
   const imageInfo = ensureObject(article.image_info, `articles[${index}].image_info`);
   const imageList = imageInfo.image_list;
   if (!Array.isArray(imageList) || imageList.length === 0) {
-    throw new Error(`articles[${index}].image_info.image_list must be a non-empty array.`);
+    throw invalidPayload(`articles[${index}].image_info.image_list must be a non-empty array.`);
   }
   if (imageList.length > 20) {
-    throw new Error(`articles[${index}].image_info.image_list exceeds 20 images.`);
+    throw invalidPayload(`articles[${index}].image_info.image_list exceeds 20 images.`);
   }
 
   for (let i = 0; i < imageList.length; i += 1) {
@@ -274,12 +292,13 @@ export function parseDraftPayload(source: DirectorySource): DraftPayload {
   try {
     payload = JSON.parse(source.bytes.toString('utf8'));
   } catch (e: unknown) {
-    throw new Error(`Failed to parse JSON ${source.path}: ${e instanceof Error ? e.message : 'invalid JSON'}`);
+    throw invalidPayload('Correct the JSON syntax in the draft payload.',
+      `Failed to parse JSON ${source.path}: ${e instanceof Error ? e.message : 'invalid JSON'}`, 'DRAFT_JSON_INVALID');
   }
 
   const obj = ensureObject(payload, 'Draft payload');
   if (!Array.isArray(obj.articles) || obj.articles.length === 0) {
-    throw new Error('Draft payload.articles must be a non-empty array.');
+    throw invalidPayload('Draft payload.articles must be a non-empty array.');
   }
 
   return {
@@ -315,7 +334,8 @@ export async function resolveDraftPayloadMedia(
       await resolveNewspicArticle(article, i, options, stats);
     }
     const preflight = await runPreflightCheck({ content: String(article.content), markdownInline: false });
-    if (!preflight.passed) throw new Error(preflight.issues.map(issue => issue.message).join(' '));
+    if (!preflight.passed) throw new ArticleValidationError(directoryPreflightDiagnostics(preflight.issues, i),
+      preflight.issues.map(issue => issue.message).join(' '));
     assertValidArticle({ title: typeof article.title === 'string' ? article.title : '',
       author: typeof article.author === 'string' ? article.author : '',
       digest: typeof article.digest === 'string' ? article.digest : '', content: options.dryRun ? replaceSourceRegions(content, findResourceOccurrences(content, { markdownInline: false }).filter(item => item.path.startsWith(LOCAL_PREFIX)).map(item => ({ ...item, replacement: '' }))) : String(article.content),

@@ -7,13 +7,14 @@ import { Uploader } from '../lib/uploader';
 import { cacheScope, ResourceCache } from '../lib/cache';
 import { TEMP_PATHS } from '../lib/constants';
 import {
-  DirectorySource, discoverDraftDirectories, parseDraftPayload, parseLocalPlaceholder,
+  DirectorySource, directoryPreflightDiagnostics, discoverDraftDirectories, parseDraftPayload, parseLocalPlaceholder,
   readDraftSource, resolveDraftPayloadMedia, resolveLocalFile,
 } from '../lib/directory-draft';
-import { confirmedDraft, deliverReceipt, draftFailure, validatedDraft } from '../lib/draft-receipt';
+import { confirmedDraft, deliverReceipt, draftFailure, DraftOutcome, validatedDraft } from '../lib/draft-receipt';
 import { directoryReceipt, DirectoryItem, DirectoryRun, pendingDirectory, receiptOutsideDraftInputs } from '../lib/directory-receipt';
 import { formatErrorWithHints } from '../lib/error-hints';
 import { runPreflightCheck } from '../lib/preflight';
+import { ArticleValidationError } from '../lib/article-validator';
 import { AppConfig } from '../types';
 
 interface PublishDirOptions { all?: boolean; dryRun?: boolean; config?: string; strict?: boolean; json?: boolean; receipt?: string }
@@ -55,11 +56,21 @@ async function publishDirResult(directory: string, options: PublishDirOptions, s
       }
     } else {
       const failure = draftFailure(run.stage, error);
-      if (run.current) Object.assign(run.current, failure);
+      if (error instanceof ArticleValidationError) {
+        for (const { severity, code, message, line } of error.diagnostics) {
+          failure.diagnostics.push({ severity, code, message, line });
+        }
+      }
+      if (run.current) recordOutcome(run.current, failure);
       else run.diagnostics.push(...failure.diagnostics);
     }
   }
   return directoryReceipt(run, Boolean(options.dryRun));
+}
+
+function recordOutcome(item: DirectoryItem, outcome: DraftOutcome) {
+  const diagnostics = [...item.diagnostics, ...outcome.diagnostics];
+  Object.assign(item, outcome, { diagnostics });
 }
 
 function snapshot(directory: string, item?: DirectoryItem): { source?: DirectorySource; error?: unknown } {
@@ -99,7 +110,10 @@ async function prepareDirectory(directory: string, source: DirectorySource, cach
       console.log('\n--- Preflight Check: ' + path.basename(directory) + ' ---');
       for (const issue of preflight.issues) console.log((issue.severity === 'error' ? '❌ [ERROR] ' : '⚠️  [WARN] ') + issue.message);
     }
-    if (!preflight.passed) throw new Error('Draft [' + path.basename(directory) + '] failed preflight checks. Aborting upload.');
+    const findings = directoryPreflightDiagnostics(preflight.issues, i);
+    if (!preflight.passed) throw new ArticleValidationError(findings,
+      'Draft [' + path.basename(directory) + '] failed preflight checks. Aborting upload.');
+    if (item) item.diagnostics.push(...findings);
   }
   preflightComplete = true;
   if (item) item.source.resources = Array.from(resources, ([path, sha256]) => ({ path, sha256 }));
@@ -153,7 +167,7 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
       log?.('Articles: ' + preview.payload.articles.length);
       log?.('Resolved placeholders: ' + preview.stats.placeholderCount);
       log?.('Resolved payload saved to: ' + debugFile);
-      if (item) Object.assign(item, validatedDraft());
+      if (item) recordOutcome(item, validatedDraft());
     } else {
       writeStage = 'assets';
       if (run) run.stage = 'assets';
@@ -163,7 +177,7 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
       if (run) run.stage = 'lookup';
       log?.('Uploading resolved payload with ' + payload.articles.length + ' article(s) to WeChat Draft Box...');
       const mediaId = await client.addDraft(payload.articles);
-      if (item) Object.assign(item, confirmedDraft(mediaId));
+      if (item) recordOutcome(item, confirmedDraft(mediaId));
       log?.('\n✅ Success! Draft [' + dirName + '] created with Media ID: ' + mediaId);
     }
   }

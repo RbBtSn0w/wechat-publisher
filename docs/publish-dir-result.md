@@ -19,6 +19,8 @@ The [version 1 schema](publish-dir-result-v1.schema.json) returns an ordered `it
 | `failed` | Lookup or preparation failed. Inspect the stage and any earlier asset uploads. |
 | `unattempted` | No draft creation was dispatched for this item. An interruption during asset handling can still require checking uploaded materials. |
 
+Known local validation failures include the affected payload field or a safe correction. Article preflight findings identify the article and include a line when available. Warnings remain attached to otherwise successful items. Raw parser and transport errors are excluded from the receipt.
+
 A completed write batch has status `completed`. A dry-run uses `validated`. Confirmed items followed by a failure or interruption produce `partial`. A first uncertain write produces `uncertain`. A stop before confirmation can produce `interrupted` or `failed`. Inspect each item to determine the next action. The CLI exits 1 for incomplete work or receipt delivery errors.
 
 In machine mode, SIGINT and SIGTERM stop new writes. The CLI waits for an already dispatched call to return or reach its configured timeout, records its outcome, then emits the receipt. A hard kill cannot return an in-process receipt. Cross-session reconciliation is tracked in [#46](https://github.com/RbBtSn0w/wechat-publisher/issues/46).

@@ -128,7 +128,20 @@
         "diagnostics": {
           "type": "array",
           "items": {
-            "$ref": "sync-result-v1.schema.json#/$defs/diagnostic"
+            "allOf": [
+              {
+                "$ref": "sync-result-v1.schema.json#/$defs/diagnostic"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            ]
           }
         },
         "nextAction": {
