@@ -1,4 +1,4 @@
 interface:
   display_name: "WeChat Markdown Publisher"
-  short_description: "Sync Markdown posts to WeChat draft box"
-  default_prompt: "Use this skill to publish Markdown posts to WeChat draft box with sync/latest/list commands."
+  short_description: "Preview Markdown and manage WeChat drafts"
+  default_prompt: "Use $wechat-publish-markdown to export the Markdown article we were working on as a local WeChat preview."
