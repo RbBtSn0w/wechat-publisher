@@ -61,11 +61,39 @@ test('artifact restore rejects wrong candidate and changed bytes', () => {
  }
 });
 
-test('PR gates explain rejected targets and lint the actual squash suffix', () => {
+test('PR targets accept main and GitHub stacks rooted at main', () => {
  const target = require('yaml').parse(readFileSync('.github/workflows/pr-target.yml', 'utf8'));
  const run = target.jobs['check-base-branch'].steps[0].run;
- const denied = spawnSync('bash', ['-eu', '-c', run], {env: {...process.env, BASE:'develop'}, encoding:'utf8'});
- assert.notEqual(denied.status, 0); assert.match(denied.stdout + denied.stderr, /::error::.*main/);
+ const bin = mkdtempSync(join(tmpdir(), 'pr-target-'));
+ writeFileSync(join(bin, 'gh'), '#!/bin/sh\n[ "$1" = api ] && [ "$API_FAILURE" != yes ] || exit 1\nprintf "%s\\n" "$PULL_RESPONSE"\n', {mode:0o755});
+ const head = 'a'.repeat(40);
+ const base = 'feature/parent';
+ const repo = {id: 123};
+ const pr = {base:{ref:base, repo}, head:{sha:head, repo}, stack:{base:{ref:'main'}, position:2}};
+ const check = (targetBranch, response, apiFailure = 'no') => spawnSync('bash', ['-euo', 'pipefail', '-c', run], {
+   env: {...process.env, PATH:bin+':'+process.env.PATH, BASE:targetBranch, HEAD:head,
+     GITHUB_REPOSITORY:'owner/repo', PR_NUMBER:'42', PULL_RESPONSE:JSON.stringify(response), API_FAILURE:apiFailure},
+   encoding:'utf8',
+ });
+
+ assert.equal(check('main', null, 'yes').status, 0);
+ assert.equal(check(base, pr).status, 0);
+ for (const [targetBranch, response, apiFailure] of [
+   ['develop', null],
+   [base, {...pr, stack:null}],
+   [base, {...pr, stack:{base:{ref:'develop'}, position:2}}],
+   [base, {...pr, stack:{base:{ref:'main'}, position:1}}],
+   [base, {...pr, head:{sha:head, repo:{id:456}}}],
+   [base, {...pr, head:{sha:'b'.repeat(40), repo}}],
+   [base, {...pr, base:{ref:'feature/other', repo}}],
+   [base, pr, 'yes'],
+ ]) {
+   const denied = check(targetBranch, response, apiFailure);
+   assert.notEqual(denied.status, 0);
+   assert.match(denied.stdout + denied.stderr, /::error::.*main/);
+ }
+});
+test('PR commit gate lints the actual squash suffix', () => {
  const semantics = require('yaml').parse(readFileSync('.github/workflows/pr-commit-semantics.yml', 'utf8'));
  const check = semantics.jobs['commit-message'].steps.at(-1);
  assert.equal(check.env.PR_NUMBER, '${{ github.event.pull_request.number }}');
