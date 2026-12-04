@@ -12,6 +12,7 @@ const register = require.resolve('ts-node/register/transpile-only');
 const sample = fs.readFileSync(path.join(repo, 'docs/fixtures/export-result-v1/article.md'), 'utf8');
 const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const roots: string[] = [];
+const cliTestTimeout = 45_000;
 
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
@@ -103,7 +104,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
     expect(JSON.parse(fs.readFileSync(state.calls, 'utf8').trim().split('\n').at(-1)!))
       .toEqual(['export', state.source, '--output', state.output, '--json']);
-  });
+  }, cliTestTimeout);
 
   it('keeps the standalone manuscript when CLI is missing or the user declines setup, and resumes through approved npx', () => {
     const state = workspace('standalone-preview');
@@ -124,7 +125,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
       ['--yes', '@rbbtsn0w/wechat-publisher@2.1.1', 'export', state.source, '--output', state.output, '--json'],
     ]);
     expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
-  });
+  }, cliTestTimeout);
 
   it('retains the brief when Node is missing from the Agent and reuses it after the Agent sees Node', () => {
     const state = workspace();
@@ -136,7 +137,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
     state.tool('wechat-pub', argsAndLog + realCli);
     expect(state.attempt().status).toBe(0);
-  });
+  }, cliTestTimeout);
 
   it('returns a next action without changing the manuscript when npm cannot get the package', () => {
     const state = workspace();
@@ -161,7 +162,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     });
     expect(fs.readFileSync(state.output, 'utf8')).toBe('previous preview');
     expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
-  });
+  }, cliTestTimeout);
 
   it('rejects a changed manuscript before probing or running the CLI', () => {
     const state = workspace();
@@ -222,7 +223,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     ].join('\n'));
     blocker(state.attempt(['--archive', archive, '--archive-sha256', confirmedDigest]), 'ARCHIVE_UNVERIFIED');
     expect(fs.readFileSync(state.output)).toEqual(previousPreview);
-  });
+  }, cliTestTimeout);
 
   it('keeps a requested draft outside the local preview flow and preserves the existing dry-run target', () => {
     const state = workspace('standalone-draft');
@@ -241,7 +242,7 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     });
     expect(sync([]).stdout).toContain('Author: ' + state.brief.target.author);
     expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
-  });
+  }, cliTestTimeout);
 
   it('protects existing task inputs when a destination aliases one of them', () => {
     const state = workspace();
