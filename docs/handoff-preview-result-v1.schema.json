@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/RbBtSn0w/wechat-publisher/main/docs/handoff-preview-result-v1.schema.json",
+  "title": "Content handoff preview result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "taskId",
+    "contentId",
+    "completion",
+    "manuscript",
+    "receipt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "taskId": {
+      "$ref": "handoff-brief-v1.schema.json#/$defs/id"
+    },
+    "contentId": {
+      "$ref": "handoff-brief-v1.schema.json#/$defs/id"
+    },
+    "completion": {
+      "enum": [
+        "preview",
+        "export"
+      ]
+    },
+    "manuscript": {
+      "$ref": "handoff-brief-v1.schema.json#/$defs/manuscript"
+    },
+    "receipt": {
+      "$ref": "export-result-v1.schema.json",
+      "if": {
+        "properties": {
+          "status": {
+            "const": "exported"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact": {
+            "required": [
+              "sha256"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -106,6 +106,8 @@ Feature/Fix branch -> reviewed squash PR -> main
  (Permanent Imgs)    (Final Post)
 ```
 
+集成方可使用[内容交接契约和公开兼容样例](docs/handoff-v1.md)，从原 Agent 任务继续已保存的稿件并回传可核对的结果。
+
 ## 手动使用 CLI
 
 <a id="在-mac-上安装-cli-并预览第一篇稿"></a>

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "taskId": "standalone-edit-task",
+  "contentId": "standalone-edit-article",
+  "goal": "Preview the Markdown I already saved.",
+  "completion": "preview",
+  "workspacePath": "/workspace",
+  "manuscript": {
+    "path": "/workspace/article.md",
+    "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+  }
+}

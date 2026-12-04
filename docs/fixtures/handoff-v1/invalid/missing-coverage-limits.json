@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "taskId": "spring-review-task",
+  "contentId": "spring-review-article",
+  "goal": "Explain what readers saved and retain the limits of the source data.",
+  "completion": "preview",
+  "workspacePath": "/workspace",
+  "target": {
+    "accountRef": "synthetic-editorial",
+    "author": "Sample Author",
+    "environmentRef": "local-editor"
+  },
+  "analysis": {
+    "coverage": {
+      "status": "partial",
+      "limitations": []
+    }
+  }
+}
