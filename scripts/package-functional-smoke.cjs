@@ -55,6 +55,19 @@ function verifyRendered(html) {
   assert.deepEqual(JSON.parse(validated.stdout), expectedSync);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(syncRoot, 'receipt.json'), 'utf8')), expectedSync);
 
+  const batchFixtures = path.join(packageRoot, 'docs', 'fixtures', 'publish-dir-result-v1');
+  fs.cpSync(path.join(batchFixtures, 'input'), path.join(syncRoot, 'drafts'), { recursive: true });
+  const batch = spawnSync(process.execPath, [cli, 'publish-dir', 'drafts', '--all', '--dry-run', '--json'], {
+    cwd: syncRoot, encoding: 'utf8', env: { PATH: process.env.PATH },
+  });
+  assert.equal(batch.status, 0, batch.stderr);
+  const expectedBatch = JSON.parse(fs.readFileSync(path.join(batchFixtures, 'validated.json'), 'utf8'));
+  for (const item of expectedBatch.items) {
+    item.directory = item.directory.replace('/workspace', fs.realpathSync(syncRoot));
+    item.source.path = item.source.path.replace('/workspace', fs.realpathSync(syncRoot));
+  }
+  assert.deepEqual(JSON.parse(batch.stdout), expectedBatch);
+
   const formulaDirectory = path.join(fixtures, 'formulas');
   const rendered = await publisher.renderMarkdownToWechat(body + '\n\n$\\frac{13}{29}$', {
     renderMermaid: false, footnoteLinks: false, macCodeBlock: true,

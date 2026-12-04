@@ -153,6 +153,8 @@ program
   .option('-d, --dry-run', 'Resolve placeholders and validate only; do not call WeChat API')
   .option('--strict', 'Enforce strict preflight checks (including 2.35:1 cover aspect ratio)')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Return one versioned receipt with ordered directory outcomes')
+  .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (dir, options) => {
     await runCommand(() => publishDirCommand(dir, options));
   });

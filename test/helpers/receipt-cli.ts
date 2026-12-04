@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { ChildProcess, spawn } from 'node:child_process';
 
 const repository = path.resolve(__dirname, '../..');
 
 export async function withDraftEndpoint(
   responder: (route: string, body: string, response: http.ServerResponse) => void,
   check: (root: string, calls: string[]) => Promise<void>,
+  tokenResponse?: (response: http.ServerResponse) => void,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-receipt-')));
   const calls: string[] = [];
@@ -18,7 +19,8 @@ export async function withDraftEndpoint(
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     response.setHeader('Content-Type', 'application/json');
-    if (route === 'token') response.end(JSON.stringify({ access_token: 'ephemeral-test-token', expires_in: 1800 }));
+    if (route === 'token' && tokenResponse) tokenResponse(response);
+    else if (route === 'token') response.end(JSON.stringify({ access_token: 'ephemeral-test-token', expires_in: 1800 }));
     else if (route === 'material/add_material') response.end(JSON.stringify({ media_id: 'synthetic-cover' }));
     else responder(route, Buffer.concat(chunks).toString(), response);
   });
@@ -37,7 +39,7 @@ export async function withDraftEndpoint(
   }
 }
 
-export function runCli(root: string, args: string[], input = '', brokenStdout = false) {
+export function runCli(root: string, args: string[], input = '', brokenStdout = false, onSpawn?: (child: ChildProcess) => void) {
   // A read-only inherited descriptor exercises a real stdout failure after a confirmed write.
   const fd = brokenStdout ? fs.openSync(path.join(root, 'wechat.config.yml'), 'r') : undefined;
   const child = spawn(process.execPath, ['-r', require.resolve('ts-node/register/transpile-only'),
@@ -45,6 +47,7 @@ export function runCli(root: string, args: string[], input = '', brokenStdout = 
     cwd: root, stdio: ['pipe', fd ?? 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, TS_NODE_PROJECT: path.join(repository, 'tsconfig.json') },
   });
+  onSpawn?.(child);
   if (fd !== undefined) fs.closeSync(fd);
   let stdout = '', stderr = '';
   child.stdout?.on('data', chunk => { stdout += chunk; });

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "status": "partial",
+  "account": "synthetic-account",
+  "items": [
+    {
+      "directory": "/workspace/drafts/draft-1",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-1/draft.json",
+        "sha256": "f29d615152462348f4526b80a1b0231d9dd7a1fd8e9ec25b9cd7c0113177dcf4",
+        "resources": []
+      },
+      "status": "created",
+      "stage": "draft",
+      "draft": {
+        "mediaId": "media-draft-1",
+        "index": 0
+      },
+      "diagnostics": [
+        {
+          "severity": "info",
+          "code": "DRAFT_CREATED",
+          "message": "WeChat returned the new draft reference."
+        }
+      ],
+      "nextAction": "review_draft"
+    },
+    {
+      "directory": "/workspace/drafts/draft-2",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-2/draft.json",
+        "sha256": "2be8cbf4b94e3212a3b685b2da9a826be2d6319619de76bd2631bc558c22a9ae",
+        "resources": []
+      },
+      "status": "rejected",
+      "stage": "draft",
+      "draft": null,
+      "diagnostics": [
+        {
+          "severity": "error",
+          "code": "WECHAT_REJECTED",
+          "message": "Add draft: WeChat rejected the request (code 40007)."
+        }
+      ],
+      "nextAction": "correct_input"
+    },
+    {
+      "directory": "/workspace/drafts/draft-10",
+      "account": "synthetic-account",
+      "source": {
+        "path": "/workspace/drafts/draft-10/draft.json",
+        "sha256": "3a676f9a9c499ef79e6c5925c3dee6630b0c8bc2912c1d06139f6213e340cc5a",
+        "resources": []
+      },
+      "status": "unattempted",
+      "stage": "preflight",
+      "draft": null,
+      "diagnostics": [],
+      "nextAction": "review_batch"
+    }
+  ],
+  "diagnostics": [],
+  "nextAction": "correct_input"
+}
