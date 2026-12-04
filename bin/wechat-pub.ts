@@ -8,7 +8,7 @@ import { listCommand } from '../src/commands/list';
 import { initCommand } from '../src/commands/init';
 import { latestCommand } from '../src/commands/latest';
 import { publishDirCommand } from '../src/commands/publish-dir';
-import { exportCommand } from '../src/commands/export';
+import { exportCommand, exportResult } from '../src/commands/export';
 import { updateCommand } from '../src/commands/update';
 import { formatErrorWithHints } from '../src/lib/error-hints';
 
@@ -126,7 +126,14 @@ program
   .option('--theme <theme>', 'Rendering theme', 'wechat-publisher-legacy')
   .option('--strict', 'Fail export if any preflight warnings or errors occur')
   .option('--no-footnotes', 'Do not append references section at the end of the post')
+  .option('--json', 'Write a JSON result for a single Markdown file exported with --output')
   .action(async (target, options) => {
+    if (options.json) {
+      const result = await exportResult(target, options);
+      process.stdout.write(JSON.stringify(result) + '\n');
+      if (result.status === 'failed') process.exitCode = 1;
+      return;
+    }
     await runCommand(() => exportCommand(target, options));
   });
 

@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { maskProtectedRegions, replaceSourceRegions } from '../lib/source-regions';
-import { normalizeJekyllMarkdown, parseMarkdown, extractImagePaths, replaceImagePaths } from '../lib/parser';
+import { normalizeJekyllMarkdown, parseMarkdown, parseMarkdownSource, extractImagePaths, replaceImagePaths } from '../lib/parser';
 import { readPortableImage, resolveContainedFile } from '../lib/media';
 import { renderMarkdownToWechat } from '@rbbtsn0w/wechat-markdown';
 import { LEGACY_THEME_NAME } from '../lib/theme-registry';
 import { decodeHtmlEntities, normalizeLinksAndFootnotes, preserveCodeBlockSpaces } from '../lib/converter';
 import { copyRichTextToClipboard } from '../lib/clipboard';
-import { runPreflightCheck } from '../lib/preflight';
+import { PreflightIssue, runPreflightCheck } from '../lib/preflight';
 import {
   parseLocalPlaceholder,
   readDraftPayloadFromDirectory,
@@ -23,9 +23,64 @@ export interface ExportCommandOptions {
   footnotes?: boolean;
 }
 
-export async function exportCommand(targetPath: string, options: ExportCommandOptions = {}): Promise<void> {
+type ExportErrorCode = 'INPUT_ERROR' | 'RENDER_ERROR' | 'MEDIA_ERROR' | 'PREFLIGHT_FAILED' | 'OUTPUT_ERROR';
+
+class ExportInputError extends Error {}
+
+interface ExportReport {
+  sha256: string | null;
+  artifact: { path: string; sha256: string } | null;
+  issues: PreflightIssue[];
+  errorCode: ExportErrorCode;
+}
+
+const exportErrorMessages: Record<ExportErrorCode, string> = {
+  INPUT_ERROR: 'Check the Markdown file and supply --output without --clip.',
+  RENDER_ERROR: 'Check the Markdown content and rendering options.',
+  MEDIA_ERROR: 'Check the referenced local media paths and image types.',
+  PREFLIGHT_FAILED: 'Resolve the preflight findings and try again.',
+  OUTPUT_ERROR: 'Check that the output path is writable and distinct from the source.',
+};
+
+export function exportCommand(targetPath: string, options: ExportCommandOptions = {}): Promise<void> {
+  return runExport(targetPath, options);
+}
+
+export async function exportResult(targetPath: string, options: ExportCommandOptions) {
+  const sourcePath = path.resolve(targetPath);
+  const report: ExportReport = { sha256: null, artifact: null, issues: [], errorCode: 'INPUT_ERROR' };
+  let failure: { code: ExportErrorCode; message: string } | undefined;
+  try {
+    if (!options.output || options.clip) throw new ExportInputError('JSON export requires --output and cannot use --clip.');
+    await runExport(sourcePath, options, report);
+  } catch (error) {
+    failure = {
+      code: report.errorCode,
+      message: error instanceof ExportInputError ? error.message : exportErrorMessages[report.errorCode],
+    };
+    console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof ExportInputError && error.cause instanceof Error) console.error(error.cause.message);
+  }
+
+  const diagnostics = report.issues.map(issue => ({ ...issue, code: 'PREFLIGHT' }));
+  if (failure) {
+    diagnostics.push({ severity: 'error', ...failure });
+  }
+  return {
+    schemaVersion: 1,
+    status: failure ? 'failed' : 'exported',
+    source: { path: sourcePath, sha256: report.sha256 },
+    artifact: report.artifact,
+    diagnostics,
+    nextAction: failure ? 'correct_input_or_output' : 'open_preview',
+  };
+}
+
+async function runExport(targetPath: string, options: ExportCommandOptions, report?: ExportReport): Promise<void> {
+  const log = report ? console.error : console.log;
   const fullPath = path.resolve(process.cwd(), targetPath);
   if (!fs.existsSync(fullPath)) {
+    if (report) throw new ExportInputError('The Markdown source file does not exist.');
     throw new Error(`File or directory not found: ${fullPath}`);
   }
 
@@ -36,6 +91,7 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
   let mediaBaseDir = path.dirname(fullPath);
 
   const stat = fs.statSync(fullPath);
+  if (report && !stat.isFile()) throw new ExportInputError('JSON export requires a single Markdown file.');
   if (stat.isDirectory()) {
     mediaBaseDir = fullPath;
     // Draft directory mode: check if a single JSON draft payload exists
@@ -74,7 +130,17 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
     }
   } else {
     // Single markdown file mode
-    const parsed = parseMarkdown(fullPath);
+    const bytes = report ? fs.readFileSync(fullPath) : undefined;
+    if (bytes && report) report.sha256 = createHash('sha256').update(bytes).digest('hex');
+    let parsed: ReturnType<typeof parseMarkdown>;
+    try {
+      parsed = bytes ? parseMarkdownSource(bytes.toString('utf8'), fullPath) : parseMarkdown(fullPath);
+    } catch (error) {
+      if (report) {
+        throw new ExportInputError('Check the Markdown front matter and supported article type.', { cause: error });
+      }
+      throw error;
+    }
     sourceContent = parsed.contentMarkdown || '';
     if (parsed.localThumbPath) {
       const rawThumb = parsed.localThumbPath;
@@ -91,6 +157,7 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
   }
 
   if (!sourceContent.trim()) {
+    if (report) throw new ExportInputError('The Markdown source has no content to export.');
     throw new Error(`No content found to export from ${targetPath}`);
   }
 
@@ -118,6 +185,7 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
   };
 
   // 1. Render Markdown to Inlined WeChat HTML (skip if already HTML from draft.json)
+  if (report) report.errorCode = 'RENDER_ERROR';
   let baseHtml = sourceContent;
   if (!isPreRenderedHtml) {
     const normalizedMd = normalizeJekyllMarkdown(sourceContent);
@@ -145,10 +213,14 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
         return resource;
       },
     });
-    if (imageError) throw imageError;
+    if (imageError) {
+      if (report) report.errorCode = 'MEDIA_ERROR';
+      throw imageError;
+    }
     baseHtml = sdkResult.html.split(localSchemeMarker).join('local://');
   }
 
+  if (report) report.errorCode = 'MEDIA_ERROR';
   const replacements: Record<string, string> = {};
   const scanOptions = { markdownInline: false };
   for (const resource of extractImagePaths(baseHtml, scanOptions)) {
@@ -156,9 +228,10 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
   }
   baseHtml = replaceImagePaths(baseHtml, replacements, scanOptions);
 
+  if (report) report.errorCode = 'PREFLIGHT_FAILED';
   // 2. Run Preflight Inspection
   // Validate cover dimensions only in strict mode, consistent with publish-dir
-  console.log(`🔍 Running preflight checks on ${path.basename(targetPath)}...`);
+  log(`🔍 Running preflight checks on ${path.basename(targetPath)}...`);
   const preflight = await runPreflightCheck({
     content: baseHtml,
     sourceMarkdown: isPreRenderedHtml ? undefined : sourceContent,
@@ -167,19 +240,21 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
     markdownInline: scanOptions.markdownInline,
   });
 
+  if (report) report.issues = preflight.issues;
   if (preflight.issues.length > 0) {
-    console.log('\n--- Preflight Findings ---');
+    log('\n--- Preflight Findings ---');
     for (const issue of preflight.issues) {
       const tag = issue.severity === 'error' ? '❌ [ERROR]' : '⚠️  [WARN]';
-      console.log(`${tag} ${issue.message}`);
+      log(`${tag} ${issue.message}`);
     }
-    console.log('--------------------------\n');
+    log('--------------------------\n');
   }
 
   if (!preflight.passed) {
     throw new Error('Preflight checks failed with errors. Aborting export (use without --strict or resolve errors).');
   }
 
+  if (report) report.errorCode = 'RENDER_ERROR';
   // 3. Process Links & Footnotes
   const useFootnotes = options.footnotes ?? true;
   const { html: linkedHtml, footnotes } = normalizeLinksAndFootnotes(baseHtml, {
@@ -189,6 +264,7 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
 
   // 4. Output / Clipboard
   if (options.output) {
+    if (report) report.errorCode = 'OUTPUT_ERROR';
     const outPath = path.resolve(process.cwd(), options.output);
     if (fs.existsSync(outPath)) {
       const source = fs.statSync(sourcePath);
@@ -210,21 +286,24 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
       '',
     ].join('\n');
     fs.writeFileSync(outPath, previewHtml, 'utf8');
-    console.log(`✅ Saved formatted HTML to: ${outPath}`);
+    if (report) {
+      report.artifact = { path: outPath, sha256: createHash('sha256').update(previewHtml, 'utf8').digest('hex') };
+    }
+    log(`✅ Saved formatted HTML to: ${outPath}`);
   }
 
   if (options.clip) {
-    console.log('📋 Copying rich-text HTML into system clipboard...');
+    log('📋 Copying rich-text HTML into system clipboard...');
     const clipResult = await copyRichTextToClipboard(finalHtml);
     if (clipResult.success) {
-      console.log('🎉 Success! Rich-text copied to clipboard. You can now paste (⌘+V) directly into WeChat Official Account editor.');
+      log('🎉 Success! Rich-text copied to clipboard. You can now paste (⌘+V) directly into WeChat Official Account editor.');
     } else {
       throw new Error(`Failed to copy rich-text to clipboard: ${clipResult.error}`);
     }
   }
 
   if (!options.clip && !options.output) {
-    console.log(`\n✨ Rendered ${finalHtml.length} bytes of WeChat inline HTML with ${footnotes.length} footnotes.`);
-    console.log('💡 Tip: pass --clip to copy directly to clipboard, or -o output.html to save.');
+    log(`\n✨ Rendered ${finalHtml.length} bytes of WeChat inline HTML with ${footnotes.length} footnotes.`);
+    log('💡 Tip: pass --clip to copy directly to clipboard, or -o output.html to save.');
   }
 }

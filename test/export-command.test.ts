@@ -4,7 +4,8 @@ import { copyRichTextToClipboard } from '../src/lib/clipboard';
 vi.mock('../src/lib/clipboard', () => ({
   copyRichTextToClipboard: vi.fn(async () => ({ success: true, platform: 'darwin' })),
 }));
-import { exportCommand } from '../src/commands/export';
+import { exportCommand, exportResult } from '../src/commands/export';
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -22,6 +23,32 @@ describe('exportCommand', () => {
     vi.restoreAllMocks();
     vi.mocked(copyRichTextToClipboard).mockClear();
     process.exitCode = 0;
+  });
+
+  it('identifies the exact preview when the same manuscript is exported again with a different image', async () => {
+    const source = path.join(tmpDir, 'article.md');
+    const output = path.join(tmpDir, 'article preview.html');
+    const image = path.join(tmpDir, 'photo.png');
+    fs.writeFileSync(source, '# 季节笔记\n\n![Photo](photo.png)\n');
+    const sourceHash = createHash('sha256').update(fs.readFileSync(source)).digest('hex');
+    const outputHashes = [];
+
+    for (const background of ['white', 'black']) {
+      await sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toFile(image);
+      const receipt = await exportResult(source, { output });
+      const outputHash = createHash('sha256').update(fs.readFileSync(output)).digest('hex');
+      expect(receipt.status).toBe('exported');
+      expect(receipt.source).toEqual({ path: source, sha256: sourceHash });
+      expect(receipt.artifact).toEqual({ path: output, sha256: outputHash });
+      outputHashes.push(outputHash);
+    }
+    expect(outputHashes[0]).not.toBe(outputHashes[1]);
+
+    fs.unlinkSync(image);
+    const failure = await exportResult(source, { output });
+    expect(failure.status).toBe('failed');
+    expect(failure.artifact).toBeNull();
+    expect(createHash('sha256').update(fs.readFileSync(output)).digest('hex')).toBe(outputHashes[1]);
   });
 
   it.each(['markdown', 'draft'])('preserves highlighted token spacing in %s file and clipboard exports', async mode => {
