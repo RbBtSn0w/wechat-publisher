@@ -52,10 +52,25 @@ function assertDestination(output, inputs) {
   }
 }
 
-function invoke(command, prefix, args, cwd) {
-  return spawnSync(command, [...prefix, ...args], {
-    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+function invoke(command, prefix, args, cwd, timeout = 120_000) {
+  const result = spawnSync(command, [...prefix, ...args], {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, killSignal: 'SIGKILL',
   });
+  if (result.error) {
+    const { code } = result.error;
+    if (code === 'ETIMEDOUT') {
+      block('TOOL_TIMEOUT', 'Check the tool or npm connection, then retry the same brief.');
+    }
+    if (code === 'ENOENT') {
+      if (command === 'wechat-pub') {
+        block('CLI_UNAVAILABLE', 'Use a compatible installed CLI or approve the first-preview npx route.');
+      }
+      block('NPM_UNAVAILABLE', 'Make npm and npx visible to the Agent shell, then resume the same brief.');
+    }
+    const errorCode = matches(code, /^E[A-Z0-9_]+$/) ? ' (' + code + ')' : '';
+    block('TOOL_START_FAILED', 'Check that ' + command + ' can start in the Agent shell' + errorCode + ', then resume the same brief.');
+  }
+  return result;
 }
 
 function verifyArchive(archive, sha256) {
@@ -69,7 +84,7 @@ function previewCLI(options, cwd) {
   let prefix = [];
   if (options.npx || options.archive) {
     const npm = invoke('npm', [], ['--version'], cwd);
-    if (npm.status !== 0) block('NPM_UNAVAILABLE', 'Make npm and npx visible to the Agent shell, then resume the same brief.');
+    if (npm.status !== 0) block('NPM_PROBE_FAILED', 'Check why npm --version failed in the Agent shell, then resume the same brief.');
 
     command = 'npx';
     if (options.archive) {
@@ -88,9 +103,9 @@ function previewCLI(options, cwd) {
   const help = invoke(command, prefix, ['export', '--help'], cwd);
   if (help.status !== 0) {
     if (command === 'wechat-pub') {
-      block('CLI_UNAVAILABLE', 'Use a compatible installed CLI or approve the first-preview npx route.');
+      block('CLI_PROBE_FAILED', 'Check why wechat-pub export --help failed in the Agent shell, then resume the same brief.');
     }
-    block('PACKAGE_UNAVAILABLE', 'Restore npm access or use a verified preview archive, then resume the same brief.');
+    block('PACKAGE_UNAVAILABLE', 'Check the npm package retrieval failure or use a verified preview archive, then resume the same brief.');
   }
   if (!/standalone HTML preview/i.test(help.stdout) || !/--json\b/.test(help.stdout)) {
     const nextAction = command === 'wechat-pub'
@@ -197,7 +212,7 @@ function main() {
   verifySource();
   assertDestination(output, protectedPaths);
   if (values.archive) verifyArchive(values.archive, values['archive-sha256']);
-  const run = invoke(command, prefix, ['export', source, '--output', output, '--json'], cwd);
+  const run = invoke(command, prefix, ['export', source, '--output', output, '--json'], cwd, 180_000);
   const receipt = readReceipt(run, source, manuscript.sha256);
   if (receipt.status === 'exported') {
     verifySource();

@@ -36,7 +36,7 @@ function workspace(name = 'analysis-preview', markdown = sample) {
   fs.writeFileSync(source, markdown);
   fs.writeFileSync(briefPath, JSON.stringify(brief));
   const calls = path.join(root, 'calls');
-  const env = { PATH: bin, HOME: root, TS_NODE_PROJECT: path.join(repo, 'tsconfig.json'), CALLS: calls };
+  const env: NodeJS.ProcessEnv = { PATH: bin, HOME: root, TS_NODE_PROJECT: path.join(repo, 'tsconfig.json'), CALLS: calls };
 
   function tool(name: string, script: string) {
     fs.writeFileSync(path.join(bin, name), '#!' + process.execPath + '\n' + script, { mode: 0o755 });
@@ -148,6 +148,50 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
     expect(fs.existsSync(state.output)).toBe(false);
   });
 
+
+  it('reports a failed start separately from a missing executable', () => {
+    const state = workspace();
+    state.tool('wechat-pub', 'process.exit(0);');
+    fs.chmodSync(path.join(state.bin, 'wechat-pub'), 0o644);
+    const start = state.attempt();
+    blocker(start, 'TOOL_START_FAILED');
+    expect(JSON.parse(start.stderr).nextAction).toContain('EACCES');
+
+    state.tool('npm', 'process.exit(7);');
+    blocker(state.attempt(['--npx']), 'NPM_PROBE_FAILED');
+  });
+
+  it('reports a timed-out export without returning an earlier artifact', () => {
+    const state = workspace();
+    state.tool('wechat-pub', argsAndLog + realCli);
+    fs.writeFileSync(state.output, 'previous preview');
+    const preloader = path.join(state.root, 'timeout-stub.cjs');
+    fs.writeFileSync(preloader, [
+      'const assert = require("node:assert/strict");',
+      'const child = require("node:child_process");',
+      'const realSpawn = child.spawnSync;',
+      'let probeTimeout;',
+      'child.spawnSync = function (command, args, options) {',
+      '  if (command !== "wechat-pub") return realSpawn.apply(this, arguments);',
+      '  if (args.includes("--help")) {',
+      '    probeTimeout = options.timeout;',
+      '    return { status: 0, stdout: "Standalone HTML preview --json", stderr: "" };',
+      '  }',
+      '  if (options.timeout !== undefined) {',
+      '    assert.ok(Number.isFinite(probeTimeout) && probeTimeout > 0);',
+      '    assert.ok(options.timeout > probeTimeout);',
+      '    assert.equal(options.killSignal, "SIGKILL");',
+      '  }',
+      '  return { status: null, error: { code: "ETIMEDOUT" }, stdout: "", stderr: "" };',
+      '};',
+      'require("node:module").syncBuiltinESMExports();',
+    ].join('\n'));
+    state.env.NODE_OPTIONS = '--require=' + JSON.stringify(preloader);
+    blocker(state.attempt(), 'TOOL_TIMEOUT');
+    expect(fs.readFileSync(state.output, 'utf8')).toBe('previous preview');
+    expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
+  });
+
   it('preserves a previous preview but never links it in the failed export receipt', () => {
     const state = workspace('analysis-preview', sample + '\n![missing](/assets/missing.png)\n');
     state.tool('wechat-pub', argsAndLog + realCli);
@@ -190,39 +234,57 @@ describe.skipIf(process.platform === 'win32')('Markdown Skill v1 preview handoff
   });
 
 
-  it('requires a matching archive digest before invoking npx and verifies the same manuscript with the approved archive', () => {
+  it('reports when an approved stable package does not support the preview contract', () => {
     const state = workspace('standalone-preview');
-    const archive = path.join(state.root, 'verified package.tgz');
-    fs.writeFileSync(archive, 'synthetic archive marker');
     state.tool('npm', 'console.log("11.0.0");');
     state.tool('npx', [
       argsAndLog,
       'if (args[1]?.endsWith("@latest")) { console.log("2.1.0"); process.exit(0); }',
       'if (args[1]?.endsWith("@2.1.0")) { console.log("Old HTML fragment export"); process.exit(0); }',
-      'if (args[1] !== ' + JSON.stringify('--package=' + archive) + ') process.exit(17);',
-      'args.splice(0, 4);',
-      realCli,
+      'process.exit(17);',
     ].join('\n'));
     blocker(state.attempt(['--npx']), 'CLI_INCOMPATIBLE');
-    const priorCalls = fs.readFileSync(state.calls, 'utf8');
-    blocker(state.attempt(['--archive', archive, '--archive-sha256', '0'.repeat(64)]), 'ARCHIVE_UNVERIFIED');
-    expect(fs.readFileSync(state.calls, 'utf8')).toBe(priorCalls);
-    const run = state.attempt(['--archive', archive, '--archive-sha256', digest(fs.readFileSync(archive))]);
-    expect(run.status, run.stderr).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({
-      taskId: state.brief.taskId, manuscript: state.brief.manuscript, receipt: { status: 'exported' },
-    });
-    expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
-    const confirmedDigest = digest(fs.readFileSync(archive));
-    const previousPreview = fs.readFileSync(state.output);
+    expect(fs.existsSync(state.output)).toBe(false);
+  });
+
+  it('verifies the archive digest before invoking npx and again before export', () => {
+    const state = workspace('standalone-preview');
+    const archive = path.join(state.root, 'verified package.tgz');
+    fs.writeFileSync(archive, 'synthetic archive marker');
+    fs.writeFileSync(state.output, 'previous preview');
+    state.tool('npm', 'console.log("11.0.0");');
     state.tool('npx', [
       argsAndLog,
       'if (args[5] !== "--help") process.exit(17);',
       'require("node:fs").writeFileSync(' + JSON.stringify(archive) + ', "replaced during setup");',
       'console.log("Standalone HTML preview --json");',
     ].join('\n'));
+    blocker(state.attempt(['--archive', archive, '--archive-sha256', '0'.repeat(64)]), 'ARCHIVE_UNVERIFIED');
+    expect(fs.existsSync(state.calls)).toBe(false);
+    const confirmedDigest = digest(fs.readFileSync(archive));
     blocker(state.attempt(['--archive', archive, '--archive-sha256', confirmedDigest]), 'ARCHIVE_UNVERIFIED');
-    expect(fs.readFileSync(state.output)).toEqual(previousPreview);
+    expect(fs.readFileSync(state.calls, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(fs.readFileSync(state.output, 'utf8')).toBe('previous preview');
+    expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
+  });
+
+  it('resumes the same manuscript with the approved archive', () => {
+    const state = workspace('standalone-preview');
+    const archive = path.join(state.root, 'verified package.tgz');
+    fs.writeFileSync(archive, 'synthetic archive marker');
+    state.tool('npm', 'console.log("11.0.0");');
+    state.tool('npx', [
+      argsAndLog,
+      'if (args[1] !== ' + JSON.stringify('--package=' + archive) + ') process.exit(17);',
+      'args.splice(0, 4);',
+      realCli,
+    ].join('\n'));
+    const run = state.attempt(['--archive', archive, '--archive-sha256', digest(fs.readFileSync(archive))]);
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      taskId: state.brief.taskId, manuscript: state.brief.manuscript, receipt: { status: 'exported' },
+    });
+    expect(digest(fs.readFileSync(state.source))).toBe(state.brief.manuscript.sha256);
   }, cliTestTimeout);
 
   it('keeps a requested draft outside the local preview flow and preserves the existing dry-run target', () => {

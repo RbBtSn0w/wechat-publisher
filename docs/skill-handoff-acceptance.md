@@ -21,6 +21,7 @@ npm test -- test/skill-preview-handoff.test.ts
 | Node.js missing in the Agent shell | The launcher returns the runtime recovery action and leaves the brief and original intact. |
 | Terminal and Agent environments differ | The synthetic terminal can run Node while the Agent attempt cannot. After the Agent sees the same runtime, the unchanged brief exports successfully. |
 | npm retrieval failure or outdated stable CLI | The early blocker returns a retry or archive action. The archive route rejects an incorrect digest before invoking npx. The tests substitute npx and run the real CLI after the simulated package resolution. |
+| Tool launch failure or timeout | A permission error, failed npm probe, or stuck export returns its recovery action. A timed-out export cannot return an earlier artifact. |
 | Export or receipt validation failure | A missing asset fails with a bound diagnostic and no artifact. An old HTML file remains intact. A mismatched source, an altered manuscript, or an unverified output cannot produce a preview link. |
 | Draft request | Local preview dispatch stops before running a draft command. The existing draft dry-run reuses a synthetic configured account and author without a remote write. |
 
