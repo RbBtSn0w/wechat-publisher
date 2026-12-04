@@ -58,4 +58,4 @@ Run the JSON Schema 2020-12 check with `jsonschema==4.25.1` installed in a Pytho
 python test/validate-handoff-schemas.py
 ```
 
-For offline schema validation after fetching the files, register the bundled `export-result-v1.schema.json` under its URI relative to the result schema's `$id`. The test does this with the files from the same checkout. Both checks use synthetic data. Testing the production Agent in its original conversation on a clean Mac is a separate human acceptance step.
+For offline schema validation, use files from the same checkout. Register both bundled dependencies, [the brief schema](handoff-brief-v1.schema.json) and [the export receipt schema](export-result-v1.schema.json), under their URIs resolved relative to the result schema's `$id`. The test registers both locally. Both checks use synthetic data. Testing the production Agent in its original conversation on a clean Mac is a separate human acceptance step.
