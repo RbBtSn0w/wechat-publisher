@@ -12,8 +12,26 @@ jobs:
     steps:
       - env:
           BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          if [ "$BASE" != main ]; then
-            echo '::error::Pull requests must target main.'
-            exit 1
+          if [[ "$BASE" == main ]]; then
+            exit 0
           fi
+
+          # Read current membership because stack linking can follow PR creation.
+          if gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -e --arg base "$BASE" --arg head "$HEAD" '
+              .base.ref == $base and .head.sha == $head
+              and (.base.repo.id | type == "number")
+              and .head.repo.id == .base.repo.id
+              and .stack.base.ref == "main"
+              and (.stack.position | type == "number" and . > 1)
+            ' >/dev/null; then
+            exit 0
+          fi
+
+          echo '::error::Pull requests must target main directly or be part of a GitHub stack rooted at main.'
+          exit 1
