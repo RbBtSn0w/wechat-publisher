@@ -126,12 +126,12 @@ program
   .option('--theme <theme>', 'Rendering theme', 'wechat-publisher-legacy')
   .option('--strict', 'Fail export if any preflight warnings or errors occur')
   .option('--no-footnotes', 'Do not append references section at the end of the post')
-  .option('--json', 'Write a JSON result for a single Markdown file exported with --output')
+  .option('--json', 'Write a JSON result for a single Markdown file exported with --output or --clip')
   .action(async (target, options) => {
     if (options.json) {
       const result = await exportResult(target, options);
       process.stdout.write(JSON.stringify(result) + '\n');
-      if (result.status === 'failed') process.exitCode = 1;
+      if (result.status === 'failed' || result.status === 'partial') process.exitCode = 1;
       return;
     }
     await runCommand(() => exportCommand(target, options));

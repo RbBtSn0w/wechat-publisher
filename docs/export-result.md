@@ -13,3 +13,20 @@ To reopen a confirmed preview, read the HTML at the returned path and compare it
 ## Public fixtures
 
 The [synthetic manuscript](fixtures/export-result-v1/article.md) produces the [successful receipt](fixtures/export-result-v1/exported.json). Requesting a missing manuscript produces the [failure receipt](fixtures/export-result-v1/failed.json). Both examples use `/workspace` as the working directory. The installed-package smoke test substitutes its own absolute directory and compares both CLI results with these fixtures.
+
+## Clipboard and combined output
+
+`wechat-pub export article.md --clip --json` returns a [v2 clipboard receipt](clipboard-result-v2.schema.json). Add `--output preview.html` to request both destinations. File-only calls continue to use v1. Both results identify the same manuscript bytes.
+
+| Clipboard | File | Status | Next action |
+| --- | --- | --- | --- |
+| Confirmed | Saved or omitted | `copied` | Paste into the editor |
+| Confirmed | Failed | `partial` | Paste the confirmed copy |
+| Failed | Saved | `partial` | Open the saved preview |
+| Failed | Omitted | `failed` | Export to a file |
+| Failed | Failed | `failed` | Correct the input or output |
+| Unattempted | No artifact | `failed` | Correct the input before trying again |
+
+A platform command must complete successfully before the CLI reports `confirmed`. A strict preflight failure leaves the clipboard untouched. If both destinations were requested, a destination error still allows the other to finish. Success exits 0, partial and failed outcomes exit 1. On macOS, copying and pasting into the WeChat editor are separate operations. Other platforms currently return a failed clipboard result.
+
+The [public copy examples](fixtures/clipboard-result-v2/) use the [v1 manuscript](fixtures/export-result-v1/article.md). The installed CLI test substitutes an isolated clipboard executable. Real editor paste is a separate manual check.
