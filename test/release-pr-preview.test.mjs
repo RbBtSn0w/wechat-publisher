@@ -158,6 +158,7 @@ test('resolve the successful packaging attempt on comment reruns and reject unav
     const name = 'pr-preview-89-' + head + '-attempt-1';
     let artifacts = [{ name, id: 123, expired: false }];
     const outputs = {};
+    const env = { SOURCE_RUN_ID: '7' };
     const exec = () => githubScript(source, {
       rest: {
         actions: {
@@ -170,7 +171,23 @@ test('resolve the successful packaging attempt on comment reruns and reject unav
       paginate: (fn, args) => fn(args),
     }, { repo: { owner: 'RbBtSn0w', repo }, payload: { pull_request: { number: 89, head: { sha: head } } } }, {
       notice() {}, setOutput: (key, value) => { outputs[key] = value; },
-    }, { SOURCE_RUN_ID: '7' });
+    }, env);
+    if (job === commentJob) {
+      const recordedJobs = jobs.splice(0);
+      jobs.push({ ...recordedJobs[0], steps: [] });
+      env.PREVIEW_ARTIFACT_ID = '123';
+      env.PREVIEW_ATTEMPT = '1';
+      await exec();
+      assert.deepEqual(outputs, { pr: 89, head, attempt: 1, artifact: 123 });
+      env.PREVIEW_ATTEMPT = '2';
+      await assert.rejects(exec(), /preview archive/);
+      env.PREVIEW_ATTEMPT = '1';
+      env.PREVIEW_ARTIFACT_ID = '124';
+      await assert.rejects(exec(), /preview archive/);
+      delete env.PREVIEW_ARTIFACT_ID;
+      delete env.PREVIEW_ATTEMPT;
+      jobs.splice(0, jobs.length, ...recordedJobs);
+    }
     await exec();
     assert.deepEqual(outputs, { pr: 89, head, attempt: 1, artifact: 123 });
     artifacts.push({ name: name.replace(/1$/, '2'), id: 124, expired: false });
@@ -188,6 +205,9 @@ test('resolve the successful packaging attempt on comment reruns and reject unav
   }
   assert.match(commentJob.if, /head\.repo\.full_name == github\.repository/);
   assert.match(workflow.jobs['pr-preview'].if, /pull_request/);
+  assert.equal(workflow.jobs['pr-preview'].outputs['artifact-id'], '${{ steps.upload.outputs.artifact-id }}');
+  assert.equal(commentJob.steps[0].env.PREVIEW_ARTIFACT_ID, '${{ needs.pr-preview.outputs.artifact-id }}');
+  assert.equal(commentJob.steps[0].env.PREVIEW_ATTEMPT, '${{ needs.pr-preview.outputs.attempt }}');
   assert.equal(workflow.jobs['pr-preview'].permissions.contents, 'read');
   const [source, tooling] = workflow.jobs['pr-preview'].steps;
   assert.equal(source.with.ref, '${{ github.event.pull_request.head.sha }}');
