@@ -127,6 +127,34 @@ function verifyRendered(html) {
     assert.deepEqual(JSON.parse(run.stdout), expected);
   }
 
+
+  const skillScripts = path.join(packageRoot, 'skills', 'wechat-publish-markdown', 'scripts');
+  const skillLauncher = path.join(skillScripts, 'preview-handoff.sh');
+  assert.ok(fs.existsSync(skillLauncher), 'Packaged Skill launcher is missing');
+  assert.ok(fs.existsSync(path.join(skillScripts, 'preview-handoff.mjs')), 'Packaged Skill verifier is missing');
+  if (process.platform !== 'win32') {
+    const handoff = path.join(packageRoot, 'docs', 'fixtures', 'handoff-v1');
+    const brief = JSON.parse(fs.readFileSync(path.join(handoff, 'standalone-preview.json'), 'utf8'));
+    const expected = JSON.parse(fs.readFileSync(path.join(handoff, 'standalone-preview-result.json'), 'utf8'));
+    const manuscript = path.join(fixtures, 'article.md');
+    const briefFile = path.join(fixtures, 'brief.json');
+    brief.manuscript.path = manuscript;
+    brief.workspacePath = fixtures;
+    fs.writeFileSync(briefFile, JSON.stringify(brief));
+    expected.manuscript.path = manuscript;
+    expected.receipt.source.path = manuscript;
+    expected.receipt.artifact.path = preview;
+    const installedBin = path.resolve(packageRoot, '../../.bin');
+    const run = spawnSync('/bin/sh', [skillLauncher, briefFile, preview], {
+      cwd: fixtures, encoding: 'utf8',
+      env: { HOME: fixtures, PATH: [installedBin, path.dirname(process.execPath)].join(path.delimiter) },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), expected);
+    assert.equal(createHash('sha256').update(fs.readFileSync(preview)).digest('hex'), expected.receipt.artifact.sha256);
+    console.log('Installed Markdown Skill produced the expected v1 preview result.');
+  }
+
   const clipContract = path.join(packageRoot, 'docs', 'fixtures', 'clipboard-result-v2');
   const clipSource = path.join(fixtures, 'article.md');
   const helperDir = path.join(fixtures, 'isolated-clipboard');
