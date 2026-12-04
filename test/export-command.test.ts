@@ -4,7 +4,8 @@ import { copyRichTextToClipboard } from '../src/lib/clipboard';
 vi.mock('../src/lib/clipboard', () => ({
   copyRichTextToClipboard: vi.fn(async () => ({ success: true, platform: 'darwin' })),
 }));
-import { exportCommand } from '../src/commands/export';
+import { exportCommand, exportResult } from '../src/commands/export';
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -22,6 +23,97 @@ describe('exportCommand', () => {
     vi.restoreAllMocks();
     vi.mocked(copyRichTextToClipboard).mockClear();
     process.exitCode = 0;
+  });
+
+  it.each([
+    { file: 'ok', copied: true, status: 'copied', nextAction: 'paste_into_editor' },
+    { file: 'none', copied: false, status: 'failed', nextAction: 'export_to_file' },
+    { file: 'ok', copied: false, status: 'partial', nextAction: 'open_preview' },
+    { file: 'bad', copied: true, status: 'partial', nextAction: 'paste_into_editor' },
+    { file: 'bad', copied: false, status: 'failed', nextAction: 'correct_input_or_output' },
+  ])('reports the two destination outcomes ($file, $copied)', async row => {
+    const source = path.join(tmpDir, 'article.md');
+    const bytes = Buffer.from('# Receipt\n');
+    fs.writeFileSync(source, bytes);
+    const output = row.file === 'none' ? undefined : row.file === 'bad' ? source : path.join(tmpDir, 'preview.html');
+    vi.mocked(copyRichTextToClipboard).mockResolvedValueOnce({ success: row.copied, platform: 'darwin' });
+    const receipt = await exportResult(source, { output, clip: true });
+    expect(receipt).toMatchObject({
+      schemaVersion: 2, status: row.status, nextAction: row.nextAction,
+      source: { path: source, sha256: createHash('sha256').update(bytes).digest('hex') },
+      clipboard: { status: row.copied ? 'confirmed' : 'failed', platform: 'darwin' },
+    });
+    expect(copyRichTextToClipboard).toHaveBeenCalledTimes(1);
+    if (row.file === 'ok') expect(receipt.artifact?.sha256).toBe(createHash('sha256').update(fs.readFileSync(output!)).digest('hex'));
+    else expect(receipt.artifact).toBeNull();
+    expect(receipt.diagnostics.map(item => item.code)).toEqual([
+      ...(row.file === 'bad' ? ['OUTPUT_ERROR'] : []), ...(row.copied ? [] : ['CLIPBOARD_ERROR']),
+    ]);
+    expect(fs.readFileSync(source)).toEqual(bytes);
+  });
+
+  it('retains a confirmed preview if the clipboard backend throws', async () => {
+    const source = path.join(tmpDir, 'article.md');
+    const output = path.join(tmpDir, 'preview.html');
+    fs.writeFileSync(source, 'Synthetic article');
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(copyRichTextToClipboard).mockRejectedValueOnce(new Error('Clipboard backend unavailable'));
+    const receipt = await exportResult(source, { clip: true, output });
+    expect(receipt).toMatchObject({ status: 'partial', artifact: { path: output }, clipboard: { status: 'failed' } });
+    expect(receipt.diagnostics.map(item => item.code)).toEqual(['CLIPBOARD_ERROR']);
+    expect(stderr).toHaveBeenCalledWith('Failed to copy rich-text to clipboard: Clipboard backend unavailable');
+  });
+
+  it('reports the clipboard failure reason on stderr without adding it to the receipt', async () => {
+    const source = path.join(tmpDir, 'article.md');
+    fs.writeFileSync(source, 'Synthetic article');
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(copyRichTextToClipboard).mockResolvedValueOnce({
+      success: false,
+      platform: 'darwin',
+      error: 'osascript exited with code 42',
+    });
+    const receipt = await exportResult(source, { clip: true });
+    expect(receipt.diagnostics).toEqual([{
+      severity: 'error',
+      code: 'CLIPBOARD_ERROR',
+      message: 'Rich-text copy failed. Export an HTML file or check clipboard support.',
+    }]);
+    expect(stderr).toHaveBeenCalledWith('Failed to copy rich-text to clipboard: osascript exited with code 42');
+  });
+
+  it('leaves the clipboard untouched when preflight fails', async () => {
+    const source = path.join(tmpDir, 'bad.md');
+    fs.writeFileSync(source, '[TODO]');
+    const receipt = await exportResult(source, { clip: true, strict: true });
+    expect(receipt).toMatchObject({ status: 'failed', clipboard: { status: 'unattempted' } });
+    expect(copyRichTextToClipboard).not.toHaveBeenCalled();
+  });
+
+  it('identifies the exact preview when the same manuscript is exported again with a different image', async () => {
+    const source = path.join(tmpDir, 'article.md');
+    const output = path.join(tmpDir, 'article preview.html');
+    const image = path.join(tmpDir, 'photo.png');
+    fs.writeFileSync(source, '# 季节笔记\n\n![Photo](photo.png)\n');
+    const sourceHash = createHash('sha256').update(fs.readFileSync(source)).digest('hex');
+    const outputHashes = [];
+
+    for (const background of ['white', 'black']) {
+      await sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toFile(image);
+      const receipt = await exportResult(source, { output });
+      const outputHash = createHash('sha256').update(fs.readFileSync(output)).digest('hex');
+      expect(receipt.status).toBe('exported');
+      expect(receipt.source).toEqual({ path: source, sha256: sourceHash });
+      expect(receipt.artifact).toEqual({ path: output, sha256: outputHash });
+      outputHashes.push(outputHash);
+    }
+    expect(outputHashes[0]).not.toBe(outputHashes[1]);
+
+    fs.unlinkSync(image);
+    const failure = await exportResult(source, { output });
+    expect(failure.status).toBe('failed');
+    expect(failure.artifact).toBeNull();
+    expect(createHash('sha256').update(fs.readFileSync(output)).digest('hex')).toBe(outputHashes[1]);
   });
 
   it.each(['markdown', 'draft'])('preserves highlighted token spacing in %s file and clipboard exports', async mode => {

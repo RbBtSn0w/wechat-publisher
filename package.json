@@ -77,7 +77,7 @@
   "overrides": {
     "flatted": "3.4.2",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     },
     "npm": "12.2.2"
   }

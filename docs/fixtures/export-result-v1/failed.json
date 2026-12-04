@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "status": "failed",
+  "source": {
+    "path": "/workspace/missing.md",
+    "sha256": null
+  },
+  "artifact": null,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "INPUT_ERROR",
+      "message": "The Markdown source file does not exist."
+    }
+  ],
+  "nextAction": "correct_input_or_output"
+}
