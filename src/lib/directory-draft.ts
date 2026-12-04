@@ -227,8 +227,12 @@ async function resolveNewspicArticle(
   }
 }
 
+export function isDraftJsonName(name: string): boolean {
+  return name.toLowerCase().endsWith('.json');
+}
+
 export function draftJsonNames(directory: string): string[] {
-  return fs.readdirSync(directory).filter(name => name.toLowerCase().endsWith('.json'));
+  return fs.readdirSync(directory).filter(isDraftJsonName);
 }
 
 export function discoverDraftDirectories(directory: string): string[] {

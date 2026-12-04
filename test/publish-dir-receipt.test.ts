@@ -158,6 +158,22 @@ test.each(['child', 'symlink'])('a receipt cannot promote an unselected %s direc
   });
 }, 30000);
 
+test('a dotfile JSON receipt cannot change the next batch inputs', async () => {
+  await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
+    copyInputs(root);
+    const args = ['publish-dir', 'drafts', '--all', '--dry-run'];
+    const first = await runCli(root, [...args, '--receipt', 'drafts/.json']);
+    expect(first.code).toBe(1);
+    expect(JSON.parse(first.stdout).diagnostics).toContainEqual(expect.objectContaining({ code: 'RECEIPT_OUTPUT_FAILED' }));
+    expect(fs.existsSync(path.join(root, 'drafts', '.json'))).toBe(false);
+
+    const next = await runCli(root, [...args, '--json']);
+    expect(next.code).toBe(0);
+    expect(JSON.parse(next.stdout).items.map((item: { directory: string }) => path.basename(item.directory))).toEqual(names);
+    expect(calls).toEqual([]);
+  });
+}, 30000);
+
 test('a JSON receipt can be saved below the depth used for directory discovery', async () => {
   await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
     copyInputs(root);

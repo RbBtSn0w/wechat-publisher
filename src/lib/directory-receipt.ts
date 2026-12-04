@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { draftJsonNames } from './directory-draft';
+import { draftJsonNames, isDraftJsonName } from './directory-draft';
 import { DraftOutcome, DraftSource, DraftStage, ReceiptDiagnostic } from './draft-receipt';
 
 type ItemOutcome = Omit<DraftOutcome, 'status' | 'nextAction'> & {
@@ -42,7 +42,7 @@ export function directoryReceipt(run: DirectoryRun, dryRun: boolean) {
 
 // Discovery selects a directory with exactly one JSON file. Adding the first or second changes membership.
 export function receiptOutsideDraftInputs(destination: string, root: string, all: boolean): boolean {
-  if (path.extname(destination).toLowerCase() !== '.json' || !fs.existsSync(root) || !fs.statSync(root).isDirectory()) return true;
+  if (!isDraftJsonName(path.basename(destination)) || !fs.existsSync(root) || !fs.statSync(root).isDirectory()) return true;
   const batchRoot = fs.realpathSync(root);
   const parent = fs.realpathSync(path.dirname(path.resolve(destination)));
   if (!all) return parent !== batchRoot;
