@@ -2,6 +2,10 @@
 
 `main` is the only integration trunk. Use reviewed, short-lived squash PRs to
 `main`, with strict Conventional Commit title/body checks and breaking declarations.
+For dependent work, GitHub stacked PRs may target another layer in the same
+repository when the registered stack targets `main`. Every layer still needs
+the required checks before integration. If a PR was opened before GitHub
+registered its stack, rerun the target check after linking it.
 The release history guard shares the canonical parser but checks semantics rather
 than PR style. Real merge metadata and the first initialization snapshot are handled
 from commit ancestry; malformed ordinary commits and fake merges still fail. No
