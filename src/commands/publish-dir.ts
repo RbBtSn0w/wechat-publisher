@@ -32,14 +32,8 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
       throw new Error(`No valid draft directories found under ${fullDir}.`);
     }
 
-    const config = options.dryRun ? undefined : loadConfig(options.config);
-    const cache = new ResourceCache(config ? { scope: cacheScope(config) } : undefined);
-    const apiClient = config ? new WeChatAPIClient(config) : undefined;
-    const uploader = apiClient ? new Uploader(apiClient) : undefined;
-
-    if (!options.dryRun && !apiClient) {
-      throw new Error('WeChat API client is required when dry-run is false.');
-    }
+    const config = loadConfig(options.config, { requireCredentials: !options.dryRun });
+    const cache = new ResourceCache(options.dryRun ? undefined : { scope: cacheScope(config) });
 
     let successCount = 0;
     const prepared = [];
@@ -56,7 +50,7 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
         cache,
         uploader: undefined,
         dryRun: true,
-        limits: config?.limits,
+        limits: config.limits,
       });
 
       // 2. Run preflight checks on the preview articles BEFORE any remote uploads
@@ -94,16 +88,11 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
     }
 
     // No directory starts uploading until the entire selected batch has passed.
+    const apiClient = options.dryRun ? undefined : new WeChatAPIClient(config);
+    const uploader = apiClient ? new Uploader(apiClient) : undefined;
     for (const { draftDir, dirName, rawPayload, preview } of prepared) {
-      const { payload, stats } = options.dryRun ? preview : await resolveDraftPayloadMedia(rawPayload, {
-        directory: draftDir,
-        cache,
-        uploader: options.dryRun ? undefined : uploader,
-        dryRun: Boolean(options.dryRun),
-        limits: config?.limits,
-      });
-
-      if (options.dryRun) {
+      if (!apiClient) {
+        const { payload, stats } = preview;
         const debugFile = path.join(TEMP_PATHS.debug, `wechat-publish-dir-dryrun-${dirName}-${Date.now()}.json`);
         fs.writeFileSync(debugFile, JSON.stringify(payload, null, 2), 'utf8');
         console.log('--- Dry Run ---');
@@ -111,13 +100,19 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
         console.log(`Articles: ${payload.articles.length}`);
         console.log(`Resolved placeholders: ${stats.placeholderCount}`);
         console.log(`Resolved payload saved to: ${debugFile}`);
-        successCount += 1;
       } else {
+        const { payload } = await resolveDraftPayloadMedia(rawPayload, {
+          directory: draftDir,
+          cache,
+          uploader,
+          dryRun: false,
+          limits: config.limits,
+        });
         console.log(`Uploading resolved payload with ${payload.articles.length} article(s) to WeChat Draft Box...`);
-        const mediaId = await apiClient!.addDraft(payload.articles);
+        const mediaId = await apiClient.addDraft(payload.articles);
         console.log(`\n✅ Success! Draft [${dirName}] created with Media ID: ${mediaId}`);
-        successCount += 1;
       }
+      successCount += 1;
     }
 
     if (targetDirs.length > 1) {
