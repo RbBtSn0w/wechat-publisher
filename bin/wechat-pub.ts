@@ -3,7 +3,8 @@
 import fs from 'fs';
 import path from 'path';
 import { Command } from 'commander';
-import { syncCommand } from '../src/commands/sync';
+import { deliverReceipt } from '../src/lib/draft-receipt';
+import { syncCommand, syncResult } from '../src/commands/sync';
 import { listCommand } from '../src/commands/list';
 import { initCommand } from '../src/commands/init';
 import { latestCommand } from '../src/commands/latest';
@@ -106,7 +107,15 @@ program
   .option('-f, --force', 'Force sync and overwrite if duplicate exists')
   .option('-d, --dry-run', 'Perform all local steps but don\'t call WeChat API')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Return a versioned draft receipt on stdout')
+  .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (postPath, options) => {
+    if (options.json || options.receipt) {
+      const receipt = await syncResult(postPath, options);
+      const delivered = await deliverReceipt(receipt, options.receipt);
+      if (!delivered || receipt.diagnostics.some(issue => issue.severity === 'error')) process.exitCode = 1;
+      return;
+    }
     await runCommand(() => syncCommand(postPath, options));
   });
 

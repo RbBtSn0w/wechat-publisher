@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Single Markdown draft receipt v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "account",
+    "source",
+    "stage",
+    "status",
+    "draft",
+    "diagnostics",
+    "nextAction"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "account": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "status": {
+      "enum": [
+        "created",
+        "updated",
+        "cancelled",
+        "validated",
+        "preflight_failed",
+        "failed",
+        "rejected",
+        "uncertain"
+      ]
+    },
+    "stage": {
+      "enum": [
+        "preflight",
+        "lookup",
+        "assets",
+        "draft"
+      ]
+    },
+    "draft": {
+      "$ref": "#/$defs/draft"
+    },
+    "diagnostics": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "nextAction": {
+      "enum": [
+        "review_draft",
+        "request_write",
+        "keep_existing",
+        "correct_input",
+        "check_account",
+        "inspect_assets",
+        "inspect_remote_draft"
+      ]
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "draft": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "mediaId",
+        "index"
+      ],
+      "properties": {
+        "mediaId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "enum": [
+          "created",
+          "updated"
+        ]
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "draft": {
+        "type": "object"
+      },
+      "stage": {
+        "const": "draft"
+      },
+      "source": {
+        "properties": {
+          "sha256": {
+            "type": "string"
+          }
+        }
+      },
+      "nextAction": {
+        "const": "review_draft"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "draft": {
+        "type": "null"
+      }
+    }
+  }
+}

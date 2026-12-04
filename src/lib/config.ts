@@ -55,9 +55,7 @@ export function loadConfig(
   const appId = envId || ymlConfig.appId;
   const appSecret = envSecret || ymlConfig.appSecret;
 
-  if (options.requireCredentials !== false && (!appId || !appSecret)) {
-    throw new Error('Missing WeChat AppID or AppSecret. Please set WECHAT_APP_ID and WECHAT_APP_SECRET in your .env file or environment variables.');
-  }
+  if (options.requireCredentials !== false) requireCredentials({ appId, appSecret });
 
   return {
     appId: appId || '',
@@ -73,4 +71,10 @@ export function loadConfig(
     requestTimeoutMs: ymlConfig.requestTimeoutMs || 15_000,
     maxRetries: ymlConfig.maxRetries ?? 3,
   };
+}
+
+export function requireCredentials({ appId, appSecret }: { appId?: string; appSecret?: string }) {
+  if (!appId || !appSecret) {
+    throw new Error('Missing WeChat AppID or AppSecret. Please set WECHAT_APP_ID and WECHAT_APP_SECRET in your .env file or environment variables.');
+  }
 }

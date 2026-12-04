@@ -1,5 +1,5 @@
 import {
-  parseMarkdown, extractImagePaths, replaceImagePaths, extractMermaidBlocks,
+  parseMarkdown, parseMarkdownSource, extractImagePaths, replaceImagePaths, extractMermaidBlocks,
   replaceMermaidBlocks, normalizeJekyllMarkdown, findUnsupportedMarkdown,
   extractMathExpressions, replaceMathExpressions,
 } from './parser';
@@ -78,10 +78,11 @@ function assertContent(result: ProcessResult, config: AppConfig, requireCover: b
 
 /** Prepare and validate every resource without calling a WeChat write endpoint. */
 export async function preparePostWithReport(
-  filePath: string, config: AppConfig, services: ProcessServices = {}, requireCover = false
+  filePath: string, config: AppConfig, services: ProcessServices = {}, requireCover = false,
+  sourceBytes?: Buffer,
 ): Promise<PreparedPost> {
   const repoRoot = getRepoRoot();
-  const info = parseMarkdown(filePath);
+  const info = sourceBytes ? parseMarkdownSource(sourceBytes.toString('utf8'), filePath) : parseMarkdown(filePath);
   if (!info.contentMarkdown?.trim()) throw new Error('Post content is empty.');
   let markdown = normalizeJekyllMarkdown(info.contentMarkdown);
   const diagnostics: ConversionDiagnostic[] = findUnsupportedMarkdown(markdown, filePath);
