@@ -12,9 +12,10 @@ const DEFAULT_MERMAID_THEME_DIRECTIVE = "%%{init: {'theme': 'neutral'}}%%";
 export class MermaidRenderer extends SdkMermaidRenderer {
   private tempDirectory: string;
 
-  constructor() {
-    super(TEMP_PATHS.mermaid);
-    this.tempDirectory = TEMP_PATHS.mermaid;
+  constructor(tempDirectory?: string) {
+    const resolvedDir = tempDirectory || TEMP_PATHS.mermaid;
+    super(resolvedDir);
+    this.tempDirectory = resolvedDir;
     if (!fs.existsSync(this.tempDirectory)) {
       fs.mkdirSync(this.tempDirectory, { recursive: true });
     }

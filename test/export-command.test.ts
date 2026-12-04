@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { copyRichTextToClipboard } from '../src/lib/clipboard';
+import { MermaidRenderer as SdkMermaidRenderer } from '@rbbtsn0w/wechat-markdown';
 
 vi.mock('../src/lib/clipboard', () => ({
   copyRichTextToClipboard: vi.fn(async () => ({ success: true, platform: 'darwin' })),
@@ -8,6 +9,7 @@ import { exportCommand } from '../src/commands/export';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 
 describe('exportCommand', () => {
@@ -386,6 +388,69 @@ title: Todo Post
     );
 
     expect(fs.existsSync(outFile)).toBe(false);
+  });
+
+  it('embeds rendered display math formulas as base64 data URIs without polluting cwd', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const source = path.join(cwdDir, 'math.md');
+    fs.writeFileSync(source, 'Formula test:\n\n$$\nE = mc^2\n$$\n');
+    const output = path.join(cwdDir, 'math.html');
+
+    await exportCommand(source, { output, strict: true });
+
+    const html = fs.readFileSync(output, 'utf8');
+    expect(html).toContain('<meta charset="utf-8">');
+    expect(html).toContain('data:image/png;base64,');
+    expect(html).not.toMatch(/src="\/(?:var|tmp)\//);
+    expect(fs.existsSync(path.join(cwdDir, 'wechat-publisher'))).toBe(false);
+  });
+
+  it('embeds rendered Mermaid diagrams as base64 data URIs without polluting cwd', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const renderedPng = path.join(tmpDir, 'rendered-mermaid.png');
+    await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } })
+      .png()
+      .toFile(renderedPng);
+    const spy = vi.spyOn(SdkMermaidRenderer.prototype, 'renderToImage').mockResolvedValue(renderedPng);
+
+    const uniqueNode = `Node_${randomUUID().replace(/-/g, '')}`;
+    const source = path.join(cwdDir, 'mermaid.md');
+    fs.writeFileSync(source, `Diagram:\n\n\`\`\`mermaid\nflowchart LR\n  ${uniqueNode} --> Done\n\`\`\`\n`);
+    const output = path.join(cwdDir, 'mermaid.html');
+
+    await exportCommand(source, { output, strict: true });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const html = fs.readFileSync(output, 'utf8');
+    expect(html).toContain('data:image/png;base64,');
+    expect(html).toContain('alt="mermaid-diagram"');
+    expect(html).not.toContain(renderedPng);
+    expect(html).not.toMatch(/src="\/(?:var|tmp)\//);
+    expect(fs.existsSync(path.join(cwdDir, 'wechat-publisher'))).toBe(false);
+  });
+
+  it('continues to reject user-authored absolute filesystem image paths outside cwd', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const outsidePng = path.join(tmpDir, 'outside.png');
+    await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } })
+      .png()
+      .toFile(outsidePng);
+
+    const source = path.join(cwdDir, 'leak.md');
+    fs.writeFileSync(source, `![Leaked](${outsidePng})\n`);
+    const output = path.join(cwdDir, 'leak.html');
+
+    await expect(exportCommand(source, { output })).rejects.toThrow();
+    expect(fs.existsSync(output)).toBe(false);
   });
 });
 

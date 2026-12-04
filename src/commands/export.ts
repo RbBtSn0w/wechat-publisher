@@ -1,9 +1,12 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { maskProtectedRegions, replaceSourceRegions } from '../lib/source-regions';
 import { normalizeJekyllMarkdown, parseMarkdown, extractImagePaths, replaceImagePaths } from '../lib/parser';
 import { readPortableImage, resolveContainedFile } from '../lib/media';
+import { MermaidRenderer } from '../lib/mermaid-renderer';
+import { FormulaRenderer } from '../lib/formula-renderer';
 import { renderMarkdownToWechat } from '@rbbtsn0w/wechat-markdown';
 import { LEGACY_THEME_NAME } from '../lib/theme-registry';
 import { decodeHtmlEntities, normalizeLinksAndFootnotes, preserveCodeBlockSpaces } from '../lib/converter';
@@ -131,10 +134,26 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
     })));
     const themeName = options.theme || LEGACY_THEME_NAME;
     let imageError: unknown;
+    let mermaidRenderer: MermaidRenderer | undefined;
+    let formulaRenderer: FormulaRenderer | undefined;
     const sdkResult = await renderMarkdownToWechat(renderSource, {
       theme: themeName,
       macCodeBlock: true,
       footnoteLinks: false,
+      services: {
+        mermaidRenderer: {
+          renderToImage: async code => {
+            mermaidRenderer ??= new MermaidRenderer(path.join(os.tmpdir(), 'wechat-publisher-mermaid'));
+            return readPortableImage(await mermaidRenderer.renderToImage(code));
+          },
+        },
+        formulaRenderer: {
+          renderToImage: async (expression, display) => {
+            formulaRenderer ??= new FormulaRenderer(path.join(os.tmpdir(), 'wechat-publisher-formulas'));
+            return readPortableImage(await formulaRenderer.renderToImage(expression, display));
+          },
+        },
+      },
       resolveImage: resource => {
         const original = decodeHtmlEntities(resource).replace(localSchemeMarker, 'local://');
         if (/^[a-z][a-z0-9+.-]*:/i.test(original)
@@ -146,6 +165,11 @@ export async function exportCommand(targetPath: string, options: ExportCommandOp
       },
     });
     if (imageError) throw imageError;
+    for (const diagnostic of sdkResult.diagnostics) {
+      if (diagnostic.code === 'MERMAID_RENDER_FAILED' || diagnostic.code === 'FORMULA_RENDER_FAILED') {
+        console.warn(`⚠️  [${diagnostic.code}] ${diagnostic.message}`);
+      }
+    }
     baseHtml = sdkResult.html.split(localSchemeMarker).join('local://');
   }
 
