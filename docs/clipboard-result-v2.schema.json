@@ -117,6 +117,37 @@
       "if": {
         "properties": {
           "status": {
+            "const": "partial"
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "clipboard": {
+                "properties": {
+                  "status": {
+                    "const": "confirmed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "artifact": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
             "const": "failed"
           }
         }
