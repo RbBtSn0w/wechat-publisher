@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "account": "synthetic-account",
+  "source": {
+    "path": "/workspace/article.md",
+    "sha256": "b7c9c9e9b89589558bc50e90ce70f435622cde9414ec1468bea272757d72ea67"
+  },
+  "status": "validated",
+  "stage": "preflight",
+  "draft": null,
+  "diagnostics": [
+    {
+      "severity": "info",
+      "code": "PREFLIGHT_PASSED",
+      "message": "Local validation completed."
+    }
+  ],
+  "nextAction": "request_write"
+}

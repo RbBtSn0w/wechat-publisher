@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "account": "synthetic-account",
+  "source": {
+    "path": "/workspace/article.md",
+    "sha256": "b7c9c9e9b89589558bc50e90ce70f435622cde9414ec1468bea272757d72ea67"
+  },
+  "status": "updated",
+  "stage": "draft",
+  "draft": {
+    "mediaId": "synthetic-draft",
+    "index": 1
+  },
+  "diagnostics": [
+    {
+      "severity": "info",
+      "code": "DRAFT_UPDATED",
+      "message": "WeChat confirmed the draft update."
+    }
+  ],
+  "nextAction": "review_draft"
+}

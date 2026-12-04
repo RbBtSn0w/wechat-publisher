@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Single Markdown clipboard export v2",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "source",
+    "artifact",
+    "clipboard",
+    "diagnostics",
+    "nextAction"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "status": {
+      "enum": [
+        "copied",
+        "partial",
+        "failed"
+      ]
+    },
+    "source": {
+      "$ref": "export-result-v1.schema.json#/properties/source"
+    },
+    "artifact": {
+      "$ref": "export-result-v1.schema.json#/properties/artifact"
+    },
+    "clipboard": {
+      "type": "object",
+      "required": [
+        "status",
+        "platform"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "unattempted",
+            "confirmed",
+            "failed"
+          ]
+        },
+        "platform": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "INPUT_ERROR",
+              "PREFLIGHT",
+              "PREFLIGHT_FAILED",
+              "MEDIA_ERROR",
+              "RENDER_ERROR",
+              "OUTPUT_ERROR",
+              "CLIPBOARD_ERROR"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "nextAction": {
+      "enum": [
+        "paste_into_editor",
+        "open_preview",
+        "export_to_file",
+        "correct_input_or_output"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "copied"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "clipboard": {
+            "properties": {
+              "status": {
+                "const": "confirmed"
+              }
+            }
+          },
+          "nextAction": {
+            "const": "paste_into_editor"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partial"
+          }
+        }
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "clipboard": {
+                "properties": {
+                  "status": {
+                    "const": "confirmed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "artifact": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "artifact": {
+            "type": "null"
+          },
+          "clipboard": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unattempted",
+                  "failed"
+                ]
+              }
+            }
+          },
+          "diagnostics": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

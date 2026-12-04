@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "taskId": "spring-review-task",
+  "contentId": "spring-review-article",
+  "completion": "preview",
+  "manuscript": {
+    "path": "/workspace/article.md",
+    "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+  },
+  "receipt": {
+    "schemaVersion": 1,
+    "status": "exported",
+    "source": {
+      "path": "/workspace/article.md",
+      "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+    },
+    "artifact": {
+      "path": "/workspace/preview.html",
+      "sha256": "df1b810a5c9ed63250ea7a170a9155bc14758914bc238215a0d2a107a90de6e2"
+    },
+    "diagnostics": [],
+    "nextAction": "open_preview"
+  }
+}

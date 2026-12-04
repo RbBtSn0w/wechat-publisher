@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { AppConfig } from '../types';
-import { checkBusinessError, requireWriteField, responseObject, UnknownWriteOutcomeError } from './write-outcome';
+import { checkBusinessError, requireWriteField, responseObject, WeChatHttpRejectedError, UnknownWriteOutcomeError } from './write-outcome';
 export { UnknownWriteOutcomeError } from './write-outcome';
 
 export class WeChatAPIClient {
@@ -8,7 +8,7 @@ export class WeChatAPIClient {
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
 
-  constructor(private config: AppConfig) {
+  constructor(private config: AppConfig, private readonly beforeWrite?: () => void) {
     this.http = axios.create({
       baseURL: config.baseUrl,
       timeout: config.requestTimeoutMs || 15_000,
@@ -35,13 +35,15 @@ export class WeChatAPIClient {
   }
 
   private async write<T>(operation: string, request: () => Promise<{ data: T }>): Promise<{ data: T }> {
+    // Check cancellation after token acquisition and immediately before dispatch.
+    this.beforeWrite?.();
     let response: { data: T };
     try {
       response = await request();
     } catch (error) {
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
       if (status === undefined || status === 408 || status >= 500) throw new UnknownWriteOutcomeError(operation);
-      throw new Error(`${operation}: request failed (HTTP ${status}).`);
+      throw new WeChatHttpRejectedError(operation, status);
     }
     checkBusinessError(response.data, operation);
     const data = responseObject(response.data);

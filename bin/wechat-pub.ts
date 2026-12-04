@@ -3,12 +3,13 @@
 import fs from 'fs';
 import path from 'path';
 import { Command } from 'commander';
-import { syncCommand } from '../src/commands/sync';
+import { deliverReceipt } from '../src/lib/draft-receipt';
+import { syncCommand, syncResult } from '../src/commands/sync';
 import { listCommand } from '../src/commands/list';
 import { initCommand } from '../src/commands/init';
 import { latestCommand } from '../src/commands/latest';
 import { publishDirCommand } from '../src/commands/publish-dir';
-import { exportCommand } from '../src/commands/export';
+import { exportCommand, exportResult } from '../src/commands/export';
 import { updateCommand } from '../src/commands/update';
 import { formatErrorWithHints } from '../src/lib/error-hints';
 
@@ -106,7 +107,15 @@ program
   .option('-f, --force', 'Force sync and overwrite if duplicate exists')
   .option('-d, --dry-run', 'Perform all local steps but don\'t call WeChat API')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Return a versioned draft receipt on stdout')
+  .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (postPath, options) => {
+    if (options.json || options.receipt) {
+      const receipt = await syncResult(postPath, options);
+      const delivered = await deliverReceipt(receipt, options.receipt);
+      if (!delivered || receipt.diagnostics.some(issue => issue.severity === 'error')) process.exitCode = 1;
+      return;
+    }
     await runCommand(() => syncCommand(postPath, options));
   });
 
@@ -126,7 +135,14 @@ program
   .option('--theme <theme>', 'Rendering theme', 'wechat-publisher-legacy')
   .option('--strict', 'Fail export if any preflight warnings or errors occur')
   .option('--no-footnotes', 'Do not append references section at the end of the post')
+  .option('--json', 'Write a JSON result for a single Markdown file exported with --output or --clip')
   .action(async (target, options) => {
+    if (options.json) {
+      const result = await exportResult(target, options);
+      process.stdout.write(JSON.stringify(result) + '\n');
+      if (result.status === 'failed' || result.status === 'partial') process.exitCode = 1;
+      return;
+    }
     await runCommand(() => exportCommand(target, options));
   });
 
@@ -137,6 +153,8 @@ program
   .option('-d, --dry-run', 'Resolve placeholders and validate only; do not call WeChat API')
   .option('--strict', 'Enforce strict preflight checks (including 2.35:1 cover aspect ratio)')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Return one versioned receipt with ordered directory outcomes')
+  .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (dir, options) => {
     await runCommand(() => publishDirCommand(dir, options));
   });

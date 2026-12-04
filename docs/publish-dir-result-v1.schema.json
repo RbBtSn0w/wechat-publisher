@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Single-directory and ordered batch draft receipt v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "account",
+    "items",
+    "diagnostics",
+    "nextAction"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "validated",
+        "partial",
+        "failed",
+        "uncertain",
+        "interrupted"
+      ]
+    },
+    "account": {
+      "$ref": "sync-result-v1.schema.json#/properties/account"
+    },
+    "nextAction": {
+      "enum": [
+        "review_drafts",
+        "request_write",
+        "review_batch",
+        "correct_input",
+        "inspect_assets",
+        "check_account",
+        "inspect_remote_draft"
+      ]
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "sync-result-v1.schema.json#/$defs/diagnostic"
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": [
+        "directory",
+        "source",
+        "account",
+        "status",
+        "stage",
+        "draft",
+        "diagnostics",
+        "nextAction"
+      ],
+      "properties": {
+        "directory": {
+          "type": "string"
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "sync-result-v1.schema.json#/$defs/source"
+            },
+            {
+              "type": "object",
+              "required": [
+                "resources"
+              ],
+              "properties": {
+                "resources": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "account": {
+          "$ref": "sync-result-v1.schema.json#/properties/account"
+        },
+        "status": {
+          "enum": [
+            "unattempted",
+            "created",
+            "validated",
+            "preflight_failed",
+            "failed",
+            "rejected",
+            "uncertain"
+          ]
+        },
+        "stage": {
+          "$ref": "sync-result-v1.schema.json#/properties/stage"
+        },
+        "draft": {
+          "$ref": "sync-result-v1.schema.json#/$defs/draft"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "sync-result-v1.schema.json#/$defs/diagnostic"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "nextAction": {
+          "enum": [
+            "review_batch",
+            "review_draft",
+            "request_write",
+            "correct_input",
+            "check_account",
+            "inspect_assets",
+            "inspect_remote_draft"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "created"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "draft": {
+            "type": "object"
+          },
+          "stage": {
+            "const": "draft"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "draft": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  }
+}

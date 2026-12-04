@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "taskId": "spring-review-task",
+  "contentId": "spring-review-article",
+  "completion": "preview",
+  "manuscript": {
+    "path": "/workspace/article.md",
+    "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+  },
+  "receipt": {
+    "schemaVersion": 1,
+    "status": "failed",
+    "source": {
+      "path": "/workspace/article.md",
+      "sha256": null
+    },
+    "artifact": null,
+    "diagnostics": [
+      {
+        "severity": "error",
+        "code": "INPUT_ERROR",
+        "message": "The Markdown source file does not exist."
+      }
+    ],
+    "nextAction": "correct_input_or_output"
+  }
+}

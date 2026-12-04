@@ -1,0 +1,10 @@
+{
+  "articles": [
+    {
+      "article_type": "news",
+      "title": "draft-10",
+      "content": "<p>Synthetic directory article.</p>",
+      "thumb_media_id": "synthetic-cover"
+    }
+  ]
+}
