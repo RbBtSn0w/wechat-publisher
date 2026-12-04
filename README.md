@@ -10,7 +10,7 @@
 
 选题也可以来自浮标。浮标让你在选用的 Agent 里查询已保存的公众号数据，核对账号、日期、参考文章和缺失指标。你决定哪条观察值得写、写给谁，在**完成分析的同一段对话**里让 Agent 把文章存为 Markdown。[浮标的分析工作流](https://fubiao.rbbtsn0w.me/#workflow)
 
-稿件保存后，说「帮我排刚才那篇，只要本地预览」。如果需要准备工具，按首篇预览指南操作，再回到原对话说「继续排刚才那篇」。请 Agent 从原路径导出，并把可打开的 HTML 链接放在本次制作回复里。关掉预览后，从同一条回复再次打开即可。[首篇预览与工具准备](#在-mac-上安装-cli-并预览第一篇稿)
+稿件保存后，说「帮我排刚才那篇，只要本地预览」。如果需要准备工具，按首篇预览指南操作，再回到原对话说「继续排刚才那篇」。请 Agent 从原路径导出，并把可打开的 HTML 链接放在本次制作回复里。关掉预览后，从同一条回复再次打开即可。[首篇预览与工具准备](#1-在-mac-上预览第一篇稿)
 
 文章在微信正式发表后，保留公众号和正式文章链接。等浮标采到对应数据，可以在 Agent 里复盘这篇文章，把你选中的观察带入下一稿。
 
@@ -102,63 +102,59 @@ Feature/Fix branch -> reviewed squash PR -> main
  (Permanent Imgs)    (Final Post)
 ```
 
-## 🚀 快速开始
+## 手动使用 CLI
 
-### 1. 安装
+<a id="在-mac-上安装-cli-并预览第一篇稿"></a>
 
-#### 在 Mac 上安装 CLI 并预览第一篇稿
+### 1. 在 Mac 上预览第一篇稿
 
-如果正在和 Codex 写稿，可以在当前对话说「帮我检查排版工具，装好后继续排刚才那篇」。先检查本机环境：
+首次排版，默认用 `npx` 运行 wechat-pub。它会在需要时把 CLI 下载到 npm 缓存，无需全局安装或修改 PATH。本地预览也无需微信 AppID 或 AppSecret。
 
-```bash
-wechat-pub export --help
-```
+如果正在和 Codex 写稿，在原对话说「继续排刚才那篇，只生成本地预览」。Agent 应在自己的执行环境检查工具，复用之前保存的 Markdown 路径，并返回可以重新打开的本地文件链接。如果已装的 `wechat-pub` 在 `export --help` 中显示 `standalone HTML preview`，可以直接用它导出。
 
-如果 `--output` 的说明包含 `standalone HTML preview`，可以直接排版。旧版也提供 `--output`，但在 Safari 直接打开导出的中文稿时可能出现乱码。如果帮助里没有这段说明，请升级到包含 UTF-8 预览修复的版本，再运行一次帮助命令确认。修复发布前，可以使用下方的 PR 预览包。
-
-若终端提示找不到 `wechat-pub`，检查 Node.js 和 npm。
+#### 检查 Node.js 和 npm
 
 ```bash
 node --version
 npm --version
 ```
 
-CLI 需要 Node.js 22.14.0 或更高版本。若命令不存在或 Node.js 版本过低，从 [Node.js 官网](https://nodejs.org/en/download) 下载 macOS 的 LTS 安装包。用 Mac 的标准账户操作时，安装向导会在点击「安装」后要求管理员的用户名和密码。安装完成后打开一个新的终端窗口，再检查以上两个版本。环境满足要求后，运行以下命令安装 CLI。安装后同样检查 `--output` 的说明，确认当前版本支持独立预览。
+CLI 需要 Node.js 22.14.0 或更高版本。如果命令不存在或 Node.js 版本过低，从 [Node.js 官网](https://nodejs.org/en/download) 下载 macOS 的 LTS 安装包。标准账户在安装向导点「安装」后，需要管理员的用户名和密码。安装完成后，打开新的终端窗口，再检查版本。
+
+#### 用 npx 导出并打开预览
+
+先检查 npm 稳定版的导出能力。`--yes` 允许 npm 在首次运行时下载指定包。
 
 ```bash
-npm install -g @rbbtsn0w/wechat-publisher
-wechat-pub export --help
+npx --yes @rbbtsn0w/wechat-publisher@latest export --help
 ```
 
-**如果全局安装报 `EACCES`**，当前账户无法写入 npm 的全局安装目录（例如 `/usr/local/lib/node_modules`）。可以用 npm 自带的 `npx` 继续导出，无需 `sudo` 或修改系统目录权限。先确认 npm 上的稳定版包含 UTF-8 预览修复。
+如果 `--output` 的说明包含 `standalone HTML preview`，在博客根目录运行下面的示例，把 `_posts/article.md` 换成实际原稿路径。正文里的 `/assets/photo.png` 从博客根目录查找，`images/photo.png` 从原稿所在目录查找。独立 Markdown 稿使用随稿配图时，可以在原稿目录运行，把输入改为 `article.md`。
 
 ```bash
-npx @rbbtsn0w/wechat-publisher@latest export --help
+npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "article-preview.html" &&
+  open "article-preview.html"
 ```
 
-如果 `--output` 的说明包含 `standalone HTML preview`，就用这个版本继续。首次运行时，如果终端询问是否下载该包，输入 `y` 并按回车。
+#### 正式版尚未包含修复时，用 PR 预览包
 
-- **在 Codex 里继续。** 回到原对话，回复「全局安装报 EACCES，用 npx 继续排刚才那篇，只生成本地预览」。如果 CLI 已经装好，回复「继续排刚才那篇，只生成本地预览」。Agent 应在同一对话中用已确认支持独立预览的版本从之前保存的 Markdown 路径导出 HTML，再返回可以重新打开的本地文件链接。你可以继续使用原稿，无需重新粘贴正文，也无需微信 AppID 或 AppSecret。
-- **在终端里继续。** 在原稿所在目录运行下方对应的命令，把 `article.md` 换成实际文件名。
+如果帮助里只有旧版的 `--output` 说明，直接打开导出的中文稿可能出现乱码。打开 [首篇预览的已验证包记录](https://github.com/RbBtSn0w/wechat-publisher/issues/43)，选一份仍可下载的 `.tgz`，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 对照该包回执核对 SHA-256。把包路径换成下载文件的绝对路径，在上一步选定的工作目录用同一份原稿继续。
 
 ```bash
-# 确认 npm 稳定版支持独立预览后，在原稿所在目录运行
-npx @rbbtsn0w/wechat-publisher@latest export "article.md" --output "article-preview.html"
-open "article-preview.html"
+npx --yes --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "_posts/article.md" --output "article-preview.html" &&
+  open "article-preview.html"
 ```
+
+#### 可选：长期安装 CLI
+
+确认 npm 稳定版已包含修复后，经常使用的 Mac 用户可以把 CLI 安装到自己的目录，无需管理员权限。
 
 ```bash
-# 已经可以运行 wechat-pub 时，在原稿所在目录运行
-wechat-pub export "article.md" --output "article-preview.html"
-open "article-preview.html"
+npm install --global --prefix "$HOME/.local" @rbbtsn0w/wechat-publisher &&
+  "$HOME/.local/bin/wechat-pub" export --help
 ```
 
-如果 npm 稳定版尚未包含修复，按 [PR 预览包说明](docs/release-train.md#pr-preview-artifacts) 下载并校验包含修复的 `.tgz`。把下方的包路径换成下载文件的绝对路径，在原稿所在目录运行同一条导出流程。
-
-```bash
-npx --package="/absolute/path/to/wechat-publisher-preview.tgz" -- wechat-pub export "article.md" --output "article-preview.html"
-open "article-preview.html"
-```
+之后可以直接用 `"$HOME/.local/bin/wechat-pub"` 运行命令。如果 npm 的全局安装目录对当前账户可写，也可以用 `npm install -g @rbbtsn0w/wechat-publisher`。遇到 `EACCES` 时，可以改用上面的用户目录安装，或在相同的工作目录用 `npx` 继续导出。
 
 #### 从源码安装（适合开发者）
 ```bash
@@ -169,8 +165,17 @@ npm run build
 npm link --force
 ```
 
-### 2. 更新版本
-`wechat-pub` 内置了自我更新命令（支持稳定版、Beta 版与开发版本）：
+### 2. 更新已安装的 CLI
+
+只用 `npx` 预览过的用户可以跳过此节，直接运行后面的 `npx` 命令。`@latest` 会选择当前稳定版。兼容 CLI 已在 PATH 上时，可用 `wechat-pub` 替换示例中的 `npx --yes @rbbtsn0w/wechat-publisher@latest`。按[长期安装](#可选长期安装-cli)说明安装到用户目录时，也可使用 `"$HOME/.local/bin/wechat-pub"`。
+
+如果 CLI 装在 `~/.local`，用原来的安装前缀更新，以便写入同一目录：
+
+```bash
+npm install --global --prefix "$HOME/.local" @rbbtsn0w/wechat-publisher@latest
+```
+
+如果 CLI 已全局安装且安装目录可写，可用以下自我更新命令：
 ```bash
 # 升级到最新稳定版本
 wechat-pub update
@@ -188,7 +193,7 @@ wechat-pub update --tag canary
 ### 3. 项目初始化
 在您的**博客项目根目录**运行：
 ```bash
-wechat-pub init
+npx --yes @rbbtsn0w/wechat-publisher@latest init
 ```
 
 ### 4. 创建图文目录模板
@@ -197,7 +202,7 @@ wechat-pub init
 
 ```bash
 # 标准长文章：目标目录中需已有封面图片
-wechat-pub init \
+npx --yes @rbbtsn0w/wechat-publisher@latest init \
   --draft news \
   --output ./wechat-drafts/my-article \
   --title "文章标题" \
@@ -205,7 +210,7 @@ wechat-pub init \
   --cover cover.jpg
 
 # 图片消息：自动按文件名顺序枚举目标目录中的 JPG、PNG、GIF
-wechat-pub init \
+npx --yes @rbbtsn0w/wechat-publisher@latest init \
   --draft newspic \
   --output ./wechat-drafts/my-gallery \
   --title "图片合集" \
@@ -217,7 +222,7 @@ wechat-pub init \
 生成后可以先用 `--dry-run` 在本地验证。单目录和 `--all` 批量试跑都会按正式发布使用的 `limits` 检查文章，试跑无需微信凭证。若发布时用 `--config` 指定配置文件，试跑时也传入同一路径。
 
 ```bash
-wechat-pub publish-dir ./wechat-drafts/my-gallery --dry-run
+npx --yes @rbbtsn0w/wechat-publisher@latest publish-dir ./wechat-drafts/my-gallery --dry-run
 ```
 
 ### 5. 配置参数
@@ -239,6 +244,7 @@ WECHAT_APP_SECRET=您的微信AppSecret
 ## 📖 常用命令
 
 > **注意**：请始终在您的博客项目根目录下运行以下指令。
+> 只用过 `npx` 时，将下列业务命令的 `wechat-pub` 替换为 `npx --yes @rbbtsn0w/wechat-publisher@latest`。用户目录安装可替换为 `"$HOME/.local/bin/wechat-pub"`。`update` 按上面的安装方式执行。
 
 - **同步指定文章**：
   ```bash
