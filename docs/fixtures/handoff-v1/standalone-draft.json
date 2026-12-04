@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "taskId": "standalone-edit-task",
+  "contentId": "standalone-edit-article",
+  "goal": "Review the saved article and create a draft in the selected account.",
+  "completion": "draft",
+  "workspacePath": "/workspace",
+  "manuscript": {
+    "path": "/workspace/article.md",
+    "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+  },
+  "target": {
+    "accountRef": "synthetic-editorial",
+    "author": "Sample Author",
+    "environmentRef": "local-editor"
+  },
+  "assets": [
+    {
+      "path": "/workspace/cover.png",
+      "role": "cover"
+    }
+  ]
+}

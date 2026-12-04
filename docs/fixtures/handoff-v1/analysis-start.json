@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "taskId": "spring-review-task",
+  "contentId": "spring-review-article",
+  "goal": "Explain what readers saved and retain the limits of the source data.",
+  "completion": "preview",
+  "workspacePath": "/workspace",
+  "target": {
+    "accountRef": "synthetic-editorial",
+    "author": "Sample Author",
+    "environmentRef": "local-editor"
+  },
+  "analysis": {
+    "accountRef": "synthetic-analytics",
+    "dateRange": {
+      "start": "2026-04-01",
+      "end": "2026-04-07",
+      "timeZone": "Asia/Shanghai"
+    },
+    "coverage": {
+      "status": "partial",
+      "limitations": [
+        "Share counts were unavailable."
+      ]
+    },
+    "references": [
+      {
+        "ref": "sample:article-saves",
+        "title": "April reading summary"
+      }
+    ]
+  }
+}
