@@ -304,6 +304,8 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
     } catch (error) {
       if (!report?.clipboard) throw error;
       report.clipboard.status = 'failed';
+      const cause = error instanceof Error ? error.message : String(error);
+      log(`Failed to copy rich-text to clipboard: ${cause}`);
       return;
     }
     if (report?.clipboard) {
@@ -311,8 +313,10 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
     }
     if (clipResult.success) {
       log('🎉 Success! Rich-text copied to clipboard. You can now paste (⌘+V) directly into WeChat Official Account editor.');
-    } else if (!report) {
-      throw new Error(`Failed to copy rich-text to clipboard: ${clipResult.error}`);
+    } else {
+      const message = `Failed to copy rich-text to clipboard: ${clipResult.error ?? 'Unknown clipboard error.'}`;
+      if (!report) throw new Error(message);
+      log(message);
     }
   }
 

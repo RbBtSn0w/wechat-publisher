@@ -121,6 +121,9 @@ function verifyRendered(html) {
     } });
     assert.equal(run.status, exit, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), expected);
+    if (fail) {
+      assert.match(run.stderr, process.platform === 'darwin' ? /osascript exited with code 1/ : /not yet natively supported/);
+    }
     if (process.platform === 'darwin') assert.match(fs.readFileSync(captured, 'utf8'), /^set the clipboard to «data HTML[0-9a-f]+»\n$/);
   }
 

@@ -56,10 +56,30 @@ describe('exportCommand', () => {
     const source = path.join(tmpDir, 'article.md');
     const output = path.join(tmpDir, 'preview.html');
     fs.writeFileSync(source, 'Synthetic article');
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(copyRichTextToClipboard).mockRejectedValueOnce(new Error('Clipboard backend unavailable'));
     const receipt = await exportResult(source, { clip: true, output });
     expect(receipt).toMatchObject({ status: 'partial', artifact: { path: output }, clipboard: { status: 'failed' } });
     expect(receipt.diagnostics.map(item => item.code)).toEqual(['CLIPBOARD_ERROR']);
+    expect(stderr).toHaveBeenCalledWith('Failed to copy rich-text to clipboard: Clipboard backend unavailable');
+  });
+
+  it('reports the clipboard failure reason on stderr without adding it to the receipt', async () => {
+    const source = path.join(tmpDir, 'article.md');
+    fs.writeFileSync(source, 'Synthetic article');
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(copyRichTextToClipboard).mockResolvedValueOnce({
+      success: false,
+      platform: 'darwin',
+      error: 'osascript exited with code 42',
+    });
+    const receipt = await exportResult(source, { clip: true });
+    expect(receipt.diagnostics).toEqual([{
+      severity: 'error',
+      code: 'CLIPBOARD_ERROR',
+      message: 'Rich-text copy failed. Export an HTML file or check clipboard support.',
+    }]);
+    expect(stderr).toHaveBeenCalledWith('Failed to copy rich-text to clipboard: osascript exited with code 42');
   });
 
   it('leaves the clipboard untouched when preflight fails', async () => {
