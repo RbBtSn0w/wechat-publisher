@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "status": "copied",
+  "source": {
+    "path": "/workspace/article.md",
+    "sha256": "c47dcc9893e222d5a4d333bef60cb8e2f339f608e25f743a2fd882646ab66dd3"
+  },
+  "artifact": null,
+  "clipboard": {
+    "status": "confirmed",
+    "platform": "darwin"
+  },
+  "diagnostics": [],
+  "nextAction": "paste_into_editor"
+}

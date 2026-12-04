@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const [packageRoot, fixtures] = process.argv.slice(2);
@@ -25,7 +26,7 @@ const body = [
 ].join('\n');
 const markdown = body + '\n\n![Portable image](local://image.png)';
 const source = path.join(fixtures, 'post.md');
-const output = path.join(fixtures, 'export.html');
+const output = path.join(fixtures, 'export result.html');
 fs.writeFileSync(source, '---\ntitle: Installed package\narticle_type: newspic\n---\n' + markdown);
 
 function verifyRendered(html) {
@@ -96,11 +97,90 @@ function verifyRendered(html) {
   assert.ok(Buffer.from(embedded[1], 'base64').equals(png), 'Exported image bytes differ');
   assert.ok(!html.includes('src="local://'));
 
+  const machine = spawnSync(process.execPath, [cli, 'export', source, '--output', output, '--json'], { encoding: 'utf8' });
+  assert.equal(machine.status, 0, machine.stderr);
+  const exported = JSON.parse(machine.stdout);
+  assert.equal(exported.schemaVersion, 1);
+  assert.equal(exported.status, 'exported');
+  assert.equal(exported.source.path, source);
+  assert.equal(exported.source.sha256, createHash('sha256').update(fs.readFileSync(source)).digest('hex'));
+  assert.equal(exported.artifact.path, output);
+  assert.equal(exported.artifact.sha256, createHash('sha256').update(fs.readFileSync(output)).digest('hex'));
+  assert.match(machine.stderr, /preflight/i);
+  assert.equal(exported.nextAction, 'open_preview');
+  assert.deepEqual(fs.readFileSync(output, 'utf8'), html);
+
+  const contract = path.join(packageRoot, 'docs', 'fixtures', 'export-result-v1');
+  const preview = path.join(fixtures, 'preview.html');
+  fs.copyFileSync(path.join(contract, 'article.md'), path.join(fixtures, 'article.md'));
+  for (const [example, filename, exitCode] of [['exported', 'article.md', 0], ['failed', 'missing.md', 1]]) {
+    const input = path.join(fixtures, filename);
+    const expected = JSON.parse(fs.readFileSync(path.join(contract, example + '.json'), 'utf8'));
+    assert.equal(expected.source.path, '/workspace/' + filename);
+    expected.source.path = input;
+    if (expected.artifact) {
+      assert.equal(expected.artifact.path, '/workspace/preview.html');
+      expected.artifact.path = preview;
+    }
+    const run = spawnSync(process.execPath, [cli, 'export', input, '--output', preview, '--json'], { encoding: 'utf8' });
+    assert.equal(run.status, exitCode, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), expected);
+  }
+
+  const clipContract = path.join(packageRoot, 'docs', 'fixtures', 'clipboard-result-v2');
+  const clipSource = path.join(fixtures, 'article.md');
+  const helperDir = path.join(fixtures, 'isolated-clipboard');
+  fs.mkdirSync(helperDir);
+  const captured = path.join(helperDir, 'request');
+  fs.writeFileSync(path.join(helperDir, 'osascript'), '#!/bin/sh\n/bin/cat > "$CLIP_CAPTURE"\nexit "$CLIP_EXIT"\n', { mode: 0o700 });
+  for (const [example, save, fail, exit] of [
+    ['copied', false, false, 0], ['failed', false, true, 1], ['partial', true, true, 1],
+  ]) {
+    // Non-macOS has no supported clipboard backend. Unit tests cover the confirmation contract on every OS.
+    if (process.platform !== 'darwin' && !fail) continue;
+    const expected = JSON.parse(fs.readFileSync(path.join(clipContract, example + '.json'), 'utf8'));
+    expected.source.path = clipSource;
+    expected.clipboard.platform = process.platform;
+    if (expected.artifact) expected.artifact.path = preview;
+    const args = [cli, 'export', clipSource, '--clip', '--json', ...(save ? ['--output', preview] : [])];
+    const run = spawnSync(process.execPath, args, { encoding: 'utf8', env: {
+      ...process.env, PATH: helperDir, CLIP_CAPTURE: captured, CLIP_EXIT: fail ? '1' : '0',
+    } });
+    assert.equal(run.status, exit, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), expected);
+    if (fail) {
+      assert.match(run.stderr, process.platform === 'darwin' ? /osascript exited with code 1/ : /not yet natively supported/);
+    }
+    if (process.platform === 'darwin') assert.match(fs.readFileSync(captured, 'utf8'), /^set the clipboard to «data HTML[0-9a-f]+»\n$/);
+  }
+
+
+  function checkFailure(args, code) {
+    const processResult = spawnSync(process.execPath, [cli, 'export', source, ...args, '--json'], { encoding: 'utf8' });
+    assert.equal(processResult.status, 1, processResult.stderr);
+    const result = JSON.parse(processResult.stdout);
+    assert.equal(result.schemaVersion, 1);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.artifact, null);
+    assert.equal(result.nextAction, 'correct_input_or_output');
+    assert.ok(result.diagnostics.some(issue => issue.code === code && issue.severity === 'error'));
+    return result;
+  }
+  checkFailure(['--output', fixtures], 'OUTPUT_ERROR');
+  checkFailure(['--output', source], 'OUTPUT_ERROR');
+  const missingOutput = checkFailure([], 'INPUT_ERROR');
+  assert.match(missingOutput.diagnostics[0].message, /requires --output/);
+  assert.equal(createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
+  fs.writeFileSync(source, 'Synthetic [TODO]');
+  const failedPreflight = checkFailure(['--output', output, '--strict'], 'PREFLIGHT_FAILED');
+  assert.ok(failedPreflight.diagnostics.some(issue => issue.code === 'PREFLIGHT' && issue.line === 1));
+  assert.equal(fs.readFileSync(output, 'utf8'), html);
   fs.writeFileSync(source, '![Missing image](local://missing.png)');
   const rejectedOutput = path.join(fixtures, 'rejected.html');
   const rejected = spawnSync(process.execPath, [cli, 'export', source, '--output', rejectedOutput, '--strict'], { encoding: 'utf8' });
   assert.equal(rejected.status, 1, 'Missing media must fail the installed CLI');
   assert.match(rejected.stderr, /not found|ENOENT|missing/i);
+  checkFailure(['--output', rejectedOutput], 'MEDIA_ERROR');
   assert.ok(!fs.existsSync(rejectedOutput), 'Rejected export wrote a partial file');
   console.log('Installed functionality passed: SDK rendering/formulas, publisher processing, CLI export, portable media and missing-media rejection.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
