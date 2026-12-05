@@ -5,6 +5,7 @@ import path from 'path';
 import { Command } from 'commander';
 import { deliverReceipt } from '../src/lib/draft-receipt';
 import { syncCommand, syncResult } from '../src/commands/sync';
+import { usesBinding } from '../src/lib/sync-bound-draft';
 import { listCommand } from '../src/commands/list';
 import { initCommand } from '../src/commands/init';
 import { latestCommand } from '../src/commands/latest';
@@ -107,10 +108,17 @@ program
   .option('-f, --force', 'Force sync and overwrite if duplicate exists')
   .option('-d, --dry-run', 'Perform all local steps but don\'t call WeChat API')
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--content-id <id>', 'Use a stable draft identity (implies --json)')
+  .option('--binding-dir <path>', 'Use this directory for draft bindings')
+  .option('--create-draft', 'Create a draft for a previously unbound content ID')
+  .option('--bind-draft <media-id>', 'Adopt an explicitly selected draft without a remote write')
+  .option('--draft-index <index>', 'Zero-based index of the article to adopt')
+  .option('--expected-revision <revision>', 'Require this revision before writing or replacing a binding')
+  .option('--preview-output <path>', 'Save a versioned local HTML preview with --dry-run')
   .option('--json', 'Return a versioned draft receipt on stdout')
   .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
   .action(async (postPath, options) => {
-    if (options.json || options.receipt) {
+    if (options.json || options.receipt || usesBinding(options)) {
       const receipt = await syncResult(postPath, options);
       const delivered = await deliverReceipt(receipt, options.receipt);
       if (!delivered || receipt.diagnostics.some(issue => issue.severity === 'error')) process.exitCode = 1;

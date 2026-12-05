@@ -37,7 +37,7 @@ Before returning a link in the originating Agent reply:
 
 The schema checks JSON shape. The receiver checks which invocation produced the result, path and version equality, and file readability and digests. Store the envelope with the originating task and use the link in its production reply for reopening. Recovery after a move, rename, or conversation change is outside v1.
 
-For a draft request, use the existing [single-draft receipt](sync-result.md) or [directory/batch receipt](publish-dir-result.md) after the existing authorization and account checks. Keep that receipt with the initiating task and verify the resolved account and source/version before claiming success. Only a confirmed remote identity is a completed draft. The local envelope covers `preview` and `export`.
+For a draft request, use the existing [single-draft receipt](sync-result.md) or [directory/batch receipt](publish-dir-result.md) after the existing authorization and account checks. When the CLI supports [stable single-draft binding](sync-result.md#stable-draft-binding), use the brief's `contentId` to continue an existing binding and the current binding revision before writing. Keep the receipt with the initiating task and verify the resolved account and source/version before claiming success. Only a confirmed remote identity is a completed draft. The local envelope covers `preview` and `export`.
 
 ## Public compatibility fixtures
 

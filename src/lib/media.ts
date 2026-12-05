@@ -95,15 +95,15 @@ async function convertBmpToPng(bytes: Buffer): Promise<Buffer> {
     .extract({ left: 0, top: 0, width, height }).png().toBuffer();
 }
 
-export async function readPortableImage(filePath: string): Promise<string> {
+export async function readPortableImage(filePath: string, snapshot?: Buffer): Promise<string> {
   const extension = path.extname(filePath).toLowerCase();
   if (!['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'].includes(extension)) {
     throw new Error(`Unsupported image format "${extension}" for local image "${filePath}".`);
   }
-  if (fs.statSync(filePath).size > MAX_BMP_BYTES) {
+  if ((snapshot?.length ?? fs.statSync(filePath).size) > MAX_BMP_BYTES) {
     throw new Error(`${extension === '.bmp' ? 'BMP' : 'Image'} input exceeds the 64 MiB limit`);
   }
-  let bytes: Buffer = fs.readFileSync(filePath);
+  let bytes: Buffer = snapshot ?? fs.readFileSync(filePath);
   if (extension === '.bmp') {
     if (bytes.length > MAX_BMP_BYTES) throw new Error(`${extension === '.bmp' ? 'BMP' : 'Image'} input exceeds the 64 MiB limit`);
     bytes = await convertBmpToPng(bytes);

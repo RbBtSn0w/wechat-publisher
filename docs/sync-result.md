@@ -19,3 +19,35 @@ The [version 1 schema](sync-result-v1.schema.json) identifies the account by its
 `--receipt ./receipt.json` also saves the result to a **new** file. The parent directory must exist. A receipt-file failure leaves the confirmed outcome and reference on stdout with `RECEIPT_OUTPUT_FAILED`. If stdout fails, the CLI writes the recoverable result as the last JSON line on stderr and exits 1. Saving a receipt never repeats the remote operation.
 
 The [synthetic examples](fixtures/sync-result-v1/) include the manuscript and cover used by the CLI tests. Each expected response is checked against a loopback WeChat API with an isolated account and cache.
+
+## Stable draft binding
+
+Pass `--content-id` to use the same article identity across filenames, titles, and Agent conversations. When continuing a [handoff brief](handoff-v1.md), use its `contentId`. Select the target account and get the creator's permission before a remote write. An independent `sync` without binding options keeps its existing behavior.
+
+```sh
+# Inspect the local version and, optionally, save a new HTML preview.
+wechat-pub sync article.md --content-id story-1 --dry-run --preview-output story-1.html
+
+# Choose exactly one first binding route.
+wechat-pub sync article.md --content-id story-1 --create-draft
+wechat-pub sync article.md --content-id story-1 --bind-draft exact-media-id --draft-index 0
+
+# After approval, use the revision from the binding receipt.
+wechat-pub sync renamed.md --content-id story-1 --expected-revision RECEIPT_REVISION
+```
+
+Binding options emit a structured receipt. Creating a new draft is explicit, even when another draft has the same title. Adopting an existing slot only reads the selected account and writes local state. Adoption identifies the article but leaves its confirmed local version unknown. A bound update uses the stored media ID and zero-based index. The CLI checks that the last observed article is still at that index before uploading assets and again immediately before the draft write. Updates prompt for confirmation unless the caller supplies `--force` after obtaining authorization.
+
+The optional `binding` result identifies the content, local revision, bound slot, and versions. `version` includes the Markdown bytes, rendered body and metadata, and fingerprints of the prepared inline media and cover. The input path is excluded. Store the version beside `binding.preview` and compare it with a fresh dry run to detect stale previews; compare it with `confirmedVersion` to detect a newer local draft version. A dry run verifies local inputs without contacting WeChat. It cannot establish whether someone edited or removed the remote draft. The optional UTF-8 preview inlines verified body media, includes an artifact SHA-256, and requires a new output file. For independent preview with no account configuration, use `wechat-pub export`.
+
+| Diagnostic or state | Recovery |
+| --- | --- |
+| `BINDING_NOT_FOUND` | Choose explicit creation or adopt a known draft and index. |
+| `BINDING_ACCOUNT_MISMATCH` | Return to the bound account and endpoint or choose a different content ID. |
+| `BOUND_DRAFT_MISSING`, `BOUND_DRAFT_CHANGED` or `BOUND_SLOT_IN_USE` | Inspect the target account. To correct the binding, choose the exact slot and use the current `--expected-revision`. |
+| `BINDING_REVISION_CONFLICT` | Read the current revision via dry run. Review which manuscript version is intended before retrying. |
+| `BINDING_WRITE_PENDING` | Verify the result in the Draft Box. An explicit adoption with the current revision records the verified slot without another remote write. |
+
+Bindings live in `${XDG_STATE_HOME:-$HOME/.local/state}/wechat-publisher/draft-bindings` unless `--binding-dir` is supplied. Keep using the same directory across sessions and back it up. It stores identifiers, fingerprints, and pending state. It contains neither the credentials nor the manuscript. The directory is intended for one local filesystem shared by participating CLI processes. A store lock serializes mutations, and a stale expected revision cannot overwrite later state. If a crashed process leaves `.lock`, first confirm every process using this directory has stopped, then remove the empty lock directory and inspect any pending operation. Do not erase the ledger or replay a pending write. If no slot can be confirmed, keep the pending record for investigation.
+
+WeChat supplies no compare-and-swap for draft slots. Avoid simultaneous edits in the Draft Box or from a client outside this binding store. If the write response or subsequent readback cannot establish the updated article, the binding stays pending. The CLI cannot complete that write again without explicit reconciliation.
