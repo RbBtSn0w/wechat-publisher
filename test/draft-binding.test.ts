@@ -230,3 +230,27 @@ test.each([
     expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
   });
 }, 40000);
+
+test('the platform default digest can confirm a news write that leaves the digest empty', async () => {
+  let article: Record<string, unknown>;
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'draft/add') {
+      [article] = JSON.parse(body).articles;
+      expect(article.digest).toBe('');
+      res.end('{"media_id":"default-digest"}');
+    } else if (route === 'draft/batchget') {
+      res.end(JSON.stringify({ item: [{ media_id: 'default-digest', content: { news_item: [
+        { ...article, digest: 'Synthetic field notes.' },
+      ] } }] }));
+    } else res.writeHead(404).end();
+  }, async (root, calls) => {
+    writePost(root, 'article.md', 'Original');
+    const file = path.join(root, 'article.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('cover: cover.png', 'cover: cover.png\ndescription: ""'));
+    const written = await sync(root, 'article.md', 'story', '--create-draft');
+    expect(written.receipt).toMatchObject({ status: 'created', binding: { state: 'current', mediaId: 'default-digest' } });
+    const unchanged = await sync(root, 'article.md', 'story', '--expected-revision', written.receipt.binding.revision);
+    expect(unchanged.receipt.diagnostics[0].code).toBe('DRAFT_ALREADY_CURRENT');
+    expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
+  });
+}, 40000);

@@ -65,15 +65,16 @@ function articleVersion(value: unknown) {
   return bindingHash(fields.map(field => article[field]));
 }
 
-function submittedArticleVersion(article: Record<string, unknown>) {
+function submittedArticleVersion(article: Record<string, unknown>, compareDigest: boolean) {
   const commentFlag = (value: unknown) => {
     if (value === undefined || value === null || value === '0') return 0;
     return value === '1' ? 1 : value;
   };
   // Compare the submitted fields only. WeChat can omit empty optional values
   // and the default news type, or encode comment flags as numeric strings.
+  // A blank submitted digest delegates its value to the platform.
   return bindingHash([
-    article.title, article.content, article.author ?? '', article.digest ?? '',
+    article.title, article.content, article.author ?? '', compareDigest ? article.digest ?? '' : null,
     article.thumb_media_id ?? '', article.article_type ?? 'news',
     commentFlag(article.need_open_comment), commentFlag(article.only_fans_can_comment),
   ]);
@@ -218,7 +219,8 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
         project(pending);
       }
       const { observed, article: readBack } = await inspectSlot(client, slot);
-      if (submittedArticleVersion(readBack) !== submittedArticleVersion(article)) {
+      const compareDigest = article.digest.trim().length > 0;
+      if (submittedArticleVersion(readBack, compareDigest) !== submittedArticleVersion(article, compareDigest)) {
         throw new Error('The confirmed slot did not return the submitted article.');
       }
       const confirmed = { ...pending, revision: randomUUID(), pendingVersion: null, confirmedVersion: version, remoteVersion: observed };
