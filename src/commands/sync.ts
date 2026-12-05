@@ -8,8 +8,10 @@ import fs from 'fs';
 import readline from 'readline';
 import { createHash } from 'node:crypto';
 import { confirmedDraft, draftFailure, draftOutcome, DraftSource, DraftStage, ReceiptDiagnostic, validatedDraft } from '../lib/draft-receipt';
+import { DraftBindingError } from '../lib/draft-binding-store';
+import { DraftBindingOptions, DraftBindingReceipt, syncBoundDraft, usesBinding } from '../lib/sync-bound-draft';
 
-interface SyncOptions { dryRun?: boolean; config?: string; force?: boolean }
+interface SyncOptions extends DraftBindingOptions { config?: string }
 
 function promptUser(query: string, output: NodeJS.WritableStream): Promise<boolean> {
   const rl = readline.createInterface({ input: process.stdin, output });
@@ -20,6 +22,7 @@ function promptUser(query: string, output: NodeJS.WritableStream): Promise<boole
 }
 
 export async function syncCommand(postPath: string, options: SyncOptions) {
+  if (usesBinding(options)) throw new Error('Use the structured sync result for draft binding.');
   await runSync(postPath, options);
 }
 
@@ -28,14 +31,23 @@ interface SyncReport {
   source: DraftSource;
   stage: DraftStage;
   warnings: ReceiptDiagnostic[];
+  binding?: DraftBindingReceipt;
 }
 
 export async function syncResult(postPath: string, options: SyncOptions) {
   const report: SyncReport = { account: null, source: { path: path.resolve(postPath), sha256: null }, stage: 'preflight', warnings: [] };
   let outcome;
   try { outcome = await runSync(postPath, options, report); }
-  catch (error) { outcome = draftFailure(report.stage, error); }
-  return { schemaVersion: 1, account: report.account, source: report.source, ...outcome, diagnostics: [...report.warnings, ...outcome.diagnostics] };
+  catch (error) {
+    outcome = error instanceof DraftBindingError
+      ? draftOutcome(report.stage === 'preflight' ? 'preflight_failed' : 'failed', report.stage, error.nextAction, error.code, error.message)
+      : draftFailure(report.stage, error);
+  }
+  return {
+    schemaVersion: 1, account: report.account, source: report.source, ...outcome,
+    ...(report.binding && { binding: report.binding }),
+    diagnostics: [...report.warnings, ...outcome.diagnostics],
+  };
 }
 
 async function runSync(postPath: string, options: SyncOptions, report?: SyncReport) {
@@ -54,6 +66,11 @@ async function runSync(postPath: string, options: SyncOptions, report?: SyncRepo
     if (report) {
       report.warnings.push({ severity: 'warning', code: diagnostic.code, message: 'Review the source diagnostic' + (diagnostic.line ? ' at line ' + diagnostic.line : '') + '.' });
     } else console.warn(`⚠️ ${diagnostic.message}${diagnostic.resource ? ` [${diagnostic.resource}]` : ''}`);
+  }
+  if (report && usesBinding(options)) {
+    return syncBoundDraft(options, prepared, report.source.sha256!,
+      stage => { report.stage = stage; }, binding => { report.binding = binding; },
+      message => promptUser(message, process.stderr));
   }
   if (dryRun) {
     const { post, diagnostics, stats } = prepared.result;

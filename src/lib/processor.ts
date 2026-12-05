@@ -197,18 +197,23 @@ export async function preparePostWithReport(
   return { result, images: [...assets.values()], cover, config, htmlTemplate };
 }
 
-/** Execute only a successfully prepared post; unknown writes propagate without replay. */
-export async function executePreparedPost(prepared: PreparedPost, uploader: Uploader): Promise<ProcessResult> {
-  const { config } = prepared;
-  const result: ProcessResult = {
-    post: { ...prepared.result.post }, diagnostics: [...prepared.result.diagnostics], stats: { ...prepared.result.stats },
-  };
+export async function snapshotPreparedAssets(prepared: PreparedPost) {
   const snapshots = new Map<PreparedAsset, Buffer>();
   for (const asset of [...prepared.images, ...(prepared.cover ? [prepared.cover] : [])]) {
     const bytes = await readValidatedUploadImage(asset.localPath, asset === prepared.cover ? 'permanent' : 'content');
     snapshots.set(asset, bytes);
     if (createHash('sha256').update(bytes).digest('hex') !== asset.fingerprint) throw new Error('Prepared image changed; run preflight again.');
   }
+  return snapshots;
+}
+
+/** Execute only a successfully prepared post; unknown writes propagate without replay. */
+export async function executePreparedPost(prepared: PreparedPost, uploader: Uploader): Promise<ProcessResult> {
+  const { config } = prepared;
+  const result: ProcessResult = {
+    post: { ...prepared.result.post }, diagnostics: [...prepared.result.diagnostics], stats: { ...prepared.result.stats },
+  };
+  const snapshots = await snapshotPreparedAssets(prepared);
   const cache = new ResourceCache({ scope: cacheScope(config) });
   const replacements: Record<string, string> = {};
   for (const asset of prepared.images) {
