@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { copyRichTextToClipboard } from '../src/lib/clipboard';
+import { MermaidRenderer as SdkMermaidRenderer } from '@rbbtsn0w/wechat-markdown';
 
 vi.mock('../src/lib/clipboard', () => ({
   copyRichTextToClipboard: vi.fn(async () => ({ success: true, platform: 'darwin' })),
@@ -9,6 +10,7 @@ import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 
 describe('exportCommand', () => {
@@ -478,6 +480,137 @@ title: Todo Post
     );
 
     expect(fs.existsSync(outFile)).toBe(false);
+  });
+
+  it('embeds rendered display math formulas via a private per-run temp directory and cleans it up', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const createdDirs: string[] = [];
+    const realMkdtempSync = fs.mkdtempSync.bind(fs);
+    vi.spyOn(fs, 'mkdtempSync').mockImplementation((prefix, options) => {
+      const dir = realMkdtempSync(prefix, options);
+      if (String(prefix).includes('wechat-publisher-export-')) createdDirs.push(dir);
+      return dir;
+    });
+    let observedMode: number | undefined;
+    const realChmodSync = fs.chmodSync.bind(fs);
+    vi.spyOn(fs, 'chmodSync').mockImplementation((target, mode) => {
+      realChmodSync(target, mode);
+      if (String(target).includes('wechat-publisher-export-')) {
+        observedMode = fs.statSync(target).mode & 0o777;
+      }
+    });
+
+    const source = path.join(cwdDir, 'math.md');
+    fs.writeFileSync(source, 'Formula test:\n\n$$\nE = mc^2\n$$\n');
+    const output = path.join(cwdDir, 'math.html');
+
+    await exportCommand(source, { output, strict: true });
+
+    expect(createdDirs).toHaveLength(1);
+    expect(createdDirs[0]).toContain('wechat-publisher-export-');
+    if (process.platform !== 'win32') {
+      expect(observedMode).toBe(0o700);
+    }
+    expect(fs.existsSync(createdDirs[0])).toBe(false);
+
+    const html = fs.readFileSync(output, 'utf8');
+    expect(html).toContain('<meta charset="utf-8">');
+    expect(html).toContain('data:image/png;base64,');
+    expect(html).not.toMatch(/src="\/(?:var|tmp)\//);
+    expect(fs.existsSync(path.join(cwdDir, 'wechat-publisher'))).toBe(false);
+  });
+
+  it('embeds rendered Mermaid diagrams via a private per-run temp directory and cleans it up', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const createdDirs: string[] = [];
+    const realMkdtempSync = fs.mkdtempSync.bind(fs);
+    vi.spyOn(fs, 'mkdtempSync').mockImplementation((prefix, options) => {
+      const dir = realMkdtempSync(prefix, options);
+      if (String(prefix).includes('wechat-publisher-export-')) createdDirs.push(dir);
+      return dir;
+    });
+
+    const renderedPng = path.join(tmpDir, 'rendered-mermaid.png');
+    await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } })
+      .png()
+      .toFile(renderedPng);
+    let modeDuringRender: number | undefined;
+    const spy = vi.spyOn(SdkMermaidRenderer.prototype, 'renderToImage').mockImplementation(async function (this: SdkMermaidRenderer) {
+      if (process.platform !== 'win32' && createdDirs[0]) {
+        modeDuringRender = fs.statSync(createdDirs[0]).mode & 0o777;
+      }
+      return renderedPng;
+    });
+
+    const uniqueNode = `Node_${randomUUID().replace(/-/g, '')}`;
+    const source = path.join(cwdDir, 'mermaid.md');
+    fs.writeFileSync(source, `Diagram:\n\n\`\`\`mermaid\nflowchart LR\n  ${uniqueNode} --> Done\n\`\`\`\n`);
+    const output = path.join(cwdDir, 'mermaid.html');
+
+    await exportCommand(source, { output, strict: true });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(createdDirs).toHaveLength(1);
+    if (process.platform !== 'win32') {
+      expect(modeDuringRender).toBe(0o700);
+    }
+    expect(fs.existsSync(createdDirs[0])).toBe(false);
+
+    const html = fs.readFileSync(output, 'utf8');
+    expect(html).toContain('data:image/png;base64,');
+    expect(html).toContain('alt="mermaid-diagram"');
+    expect(html).not.toContain(renderedPng);
+    expect(html).not.toMatch(/src="\/(?:var|tmp)\//);
+    expect(fs.existsSync(path.join(cwdDir, 'wechat-publisher'))).toBe(false);
+  });
+
+  it('cleans up the per-run temp directory when rendering fails and skips creation for plain markdown', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const createdDirs: string[] = [];
+    const realMkdtempSync = fs.mkdtempSync.bind(fs);
+    vi.spyOn(fs, 'mkdtempSync').mockImplementation((prefix, options) => {
+      const dir = realMkdtempSync(prefix, options);
+      if (String(prefix).includes('wechat-publisher-export-')) createdDirs.push(dir);
+      return dir;
+    });
+
+    const plainSource = path.join(cwdDir, 'plain.md');
+    fs.writeFileSync(plainSource, '# Plain Heading\n\nNo diagrams or formulas here.\n');
+    await exportCommand(plainSource, { output: path.join(cwdDir, 'plain.html'), strict: true });
+    expect(createdDirs).toHaveLength(0);
+
+    const failingSource = path.join(cwdDir, 'failing.md');
+    fs.writeFileSync(failingSource, '![Broken](javascript:alert(1))\n\n$$\nE = mc^2\n$$\n');
+    await expect(exportCommand(failingSource, { output: path.join(cwdDir, 'failing.html') })).rejects.toThrow(/Unsupported local image URI/);
+    expect(createdDirs).toHaveLength(1);
+    expect(fs.existsSync(createdDirs[0])).toBe(false);
+  });
+
+  it('continues to reject user-authored absolute filesystem image paths outside cwd', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    const outsidePng = path.join(tmpDir, 'outside.png');
+    await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } })
+      .png()
+      .toFile(outsidePng);
+
+    const source = path.join(cwdDir, 'leak.md');
+    fs.writeFileSync(source, `![Leaked](${outsidePng})\n`);
+    const output = path.join(cwdDir, 'leak.html');
+
+    await expect(exportCommand(source, { output })).rejects.toThrow();
+    expect(fs.existsSync(output)).toBe(false);
   });
 });
 
