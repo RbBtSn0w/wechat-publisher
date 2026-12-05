@@ -62,7 +62,16 @@ function articleVersion(value: unknown) {
   if (!article || typeof article.title !== 'string' || typeof article.content !== 'string') return null;
   const fields = ['title', 'content', 'author', 'digest', 'thumb_media_id', 'article_type', 'content_source_url',
     'need_open_comment', 'only_fans_can_comment'];
-  return bindingHash(fields.map(field => article[field]));
+  const version = fields.map(field => article[field]);
+  const images = responseObject(article.image_info)?.image_list;
+  if (Array.isArray(images)) {
+    version.push(images.map(image => {
+      const resource = responseObject(image);
+      return typeof resource?.image_media_id === 'string' && resource.image_media_id
+        ? ['id', resource.image_media_id] : ['url', resource?.image_url ?? null];
+    }));
+  }
+  return bindingHash(version);
 }
 
 function submittedArticleVersion(article: Record<string, unknown>, compareDigest: boolean) {

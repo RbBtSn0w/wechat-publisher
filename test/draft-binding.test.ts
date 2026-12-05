@@ -254,3 +254,23 @@ test('the platform default digest can confirm a news write that leaves the diges
     expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
   });
 }, 40000);
+
+test('bound picture drafts distinguish ordered images and refuse an external reorder', async () => {
+  const pictures = (ids: string[]) => ({
+    title: 'Pictures', content: '<p>Same description</p>', article_type: 'newspic',
+    image_info: { image_list: ids.map(image_media_id => ({ image_media_id })) },
+  });
+  const articles = [pictures(['image-a', 'image-b']), pictures(['image-c', 'image-d'])];
+  await withDraftEndpoint((route, _body, res) => {
+    if (route === 'draft/batchget') res.end(JSON.stringify({ item: [{ media_id: 'picture-draft', content: { news_item: articles } }] }));
+    else res.writeHead(405).end();
+  }, async (root, calls) => {
+    fs.writeFileSync(path.join(root, 'article.md'), '---\ntitle: Pictures\narticle_type: newspic\n---\nSame description.');
+    const binding = await sync(root, 'article.md', 'story', '--bind-draft', 'picture-draft', '--draft-index', '1');
+    expect(binding.receipt).toMatchObject({ diagnostics: [{ code: 'DRAFT_BOUND' }], binding: { index: 1 } });
+    articles[1].image_info.image_list.reverse();
+    const changed = await sync(root, 'article.md', 'story', '--expected-revision', binding.receipt.binding.revision, '--force');
+    expect(changed.receipt.diagnostics[0].code).toBe('BOUND_DRAFT_CHANGED');
+    expect(calls).toEqual(['token', 'draft/batchget', 'token', 'draft/batchget']);
+  });
+}, 40000);
