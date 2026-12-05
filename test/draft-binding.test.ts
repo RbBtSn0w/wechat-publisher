@@ -179,3 +179,54 @@ test('a readback rejection after a confirmed creation leaves the known draft pen
     expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
   });
 }, 40000);
+
+test('token failure before a draft request leaves the binding available for retry', async () => {
+  let tokenWorks = false;
+  let article: unknown;
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'draft/add') {
+      [article] = JSON.parse(body).articles;
+      res.end('{"media_id":"created"}');
+    } else if (route === 'draft/batchget') {
+      const { title, content, digest, article_type } = article as Record<string, unknown>;
+      res.end(JSON.stringify({ item: [{ media_id: 'created', content: { news_item: [
+        { title, content, digest, article_type, need_open_comment: '0' },
+      ] } }] }));
+    } else res.writeHead(404).end();
+  }, async (root, calls) => {
+    fs.writeFileSync(path.join(root, 'article.md'), '---\ntitle: Original\narticle_type: newspic\n---\nSynthetic draft.');
+    const failed = await sync(root, 'article.md', 'story', '--create-draft');
+    expect(failed.receipt.status).not.toBe('uncertain');
+    expect(failed.receipt.binding.state).toBe('unbound');
+    expect(calls).toEqual(['token']);
+    tokenWorks = true;
+    const recovered = await sync(root, 'article.md', 'story', '--create-draft');
+    expect(recovered.receipt.status).toBe('created');
+    expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
+  }, res => {
+    if (tokenWorks) res.end('{"access_token":"synthetic-token","expires_in":1800}');
+    else res.writeHead(500).end();
+  });
+}, 40000);
+
+test.each([
+  ['author', 'Different author'], ['digest', 'Different digest'], ['article_type', 'newspic'],
+  ['need_open_comment', 1], ['only_fans_can_comment', 1], ['thumb_media_id', 'different-cover'],
+] as const)('a material readback mismatch in %s keeps the version pending', async (field, value) => {
+  let article: Record<string, unknown>;
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'draft/add') {
+      [article] = JSON.parse(body).articles;
+      res.end('{"media_id":"created"}');
+    } else if (route === 'draft/batchget') {
+      res.end(JSON.stringify({ item: [{ media_id: 'created', content: { news_item: [{ ...article, [field]: value }] } }] }));
+    } else res.writeHead(404).end();
+  }, async (root, calls) => {
+    writePost(root, 'article.md', 'Original');
+    const result = await sync(root, 'article.md', 'story', '--create-draft');
+    expect(result.receipt).toMatchObject({
+      status: 'uncertain', binding: { state: 'write_pending', confirmedVersion: null },
+    });
+    expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
+  });
+}, 40000);

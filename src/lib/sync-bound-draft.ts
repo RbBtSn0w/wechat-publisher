@@ -65,6 +65,20 @@ function articleVersion(value: unknown) {
   return bindingHash(fields.map(field => article[field]));
 }
 
+function submittedArticleVersion(article: Record<string, unknown>) {
+  const commentFlag = (value: unknown) => {
+    if (value === undefined || value === null || value === '0') return 0;
+    return value === '1' ? 1 : value;
+  };
+  // Compare the submitted fields only. WeChat can omit empty optional values
+  // and the default news type, or encode comment flags as numeric strings.
+  return bindingHash([
+    article.title, article.content, article.author ?? '', article.digest ?? '',
+    article.thumb_media_id ?? '', article.article_type ?? 'news',
+    commentFlag(article.need_open_comment), commentFlag(article.only_fans_can_comment),
+  ]);
+}
+
 async function inspectSlot(client: WeChatAPIClient, slot: NonNullable<DraftBinding['slot']>, expected?: string | null) {
   const drafts = (await client.getAllDrafts()).filter(draft => draft?.media_id === slot.mediaId);
   const articles: unknown = drafts[0]?.content?.news_item;
@@ -175,22 +189,26 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
     // Validate the remote anchor again immediately before the draft write.
     setStage('lookup');
     if (target) await inspectSlot(client, target, existing?.remoteVersion);
-    setStage('draft');
     let pending: DraftBinding = {
       contentId, scope, revision: existing?.revision ?? randomUUID(),
       slot: target ?? null, remoteVersion: existing?.remoteVersion ?? null,
       confirmedVersion: existing?.confirmedVersion ?? null, pendingVersion: version,
     };
-    save(pending, contentId);
-    project(pending);
+    let dispatched = false;
+    const recordDispatch = () => {
+      save(pending, contentId);
+      project(pending);
+      setStage('draft');
+      dispatched = true;
+    };
     let writeConfirmed = false;
     try {
       let slot;
       if (target) {
-        await client.updateDraft(target.mediaId, target.index, article);
+        await client.updateDraft(target.mediaId, target.index, article, recordDispatch);
         slot = target;
       } else {
-        slot = { mediaId: await client.addDraft([article]), index: 0 };
+        slot = { mediaId: await client.addDraft([article], recordDispatch), index: 0 };
       }
       writeConfirmed = true;
       pending = { ...pending, slot };
@@ -200,8 +218,7 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
         project(pending);
       }
       const { observed, article: readBack } = await inspectSlot(client, slot);
-      if (readBack.title !== article.title || readBack.content !== article.content
-        || (typeof readBack.thumb_media_id === 'string' && readBack.thumb_media_id !== article.thumb_media_id)) {
+      if (submittedArticleVersion(readBack) !== submittedArticleVersion(article)) {
         throw new Error('The confirmed slot did not return the submitted article.');
       }
       const confirmed = { ...pending, revision: randomUUID(), pendingVersion: null, confirmedVersion: version, remoteVersion: observed };
@@ -209,6 +226,7 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
       project(confirmed);
       return confirmedDraft(slot.mediaId, slot.index, Boolean(target));
     } catch (error) {
+      if (!dispatched) throw error;
       if (!writeConfirmed && (error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError)) {
         save(existing ?? null, contentId);
         project(existing);
