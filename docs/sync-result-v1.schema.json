@@ -48,6 +48,9 @@
     "draft": {
       "$ref": "#/$defs/draft"
     },
+    "binding": {
+      "$ref": "#/$defs/binding"
+    },
     "diagnostics": {
       "type": "array",
       "minItems": 1,
@@ -68,6 +71,27 @@
     }
   },
   "$defs": {
+    "binding": {
+      "type": "object",
+      "required": ["contentId", "revision", "mediaId", "index", "version", "confirmedVersion", "state"],
+      "properties": {
+        "contentId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+        "revision": { "type": ["string", "null"] },
+        "mediaId": { "type": ["string", "null"], "minLength": 1 },
+        "index": { "type": ["integer", "null"], "minimum": 0 },
+        "version": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "confirmedVersion": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "state": { "enum": ["unbound", "unverified", "current", "stale", "write_pending"] },
+        "preview": {
+          "type": "object",
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+          }
+        }
+      }
+    },
     "source": {
       "type": "object",
       "required": [

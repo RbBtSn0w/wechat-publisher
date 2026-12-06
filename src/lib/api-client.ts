@@ -34,9 +34,10 @@ export class WeChatAPIClient {
     }
   }
 
-  private async write<T>(operation: string, request: () => Promise<{ data: T }>): Promise<{ data: T }> {
+  private async write<T>(operation: string, request: () => Promise<{ data: T }>, beforeDispatch?: () => void): Promise<{ data: T }> {
     // Check cancellation after token acquisition and immediately before dispatch.
     this.beforeWrite?.();
+    beforeDispatch?.();
     let response: { data: T };
     try {
       response = await request();
@@ -81,9 +82,10 @@ export class WeChatAPIClient {
     return this.accessToken;
   }
 
-  async addDraft(articles: any[]): Promise<string> {
+  async addDraft(articles: any[], beforeDispatch?: () => void): Promise<string> {
     const token = await this.getAccessToken();
-    const response = await this.write('Add draft', () => this.http.post('/cgi-bin/draft/add', { articles }, { params: { access_token: token } }));
+    const response = await this.write('Add draft', () => this.http.post('/cgi-bin/draft/add',
+      { articles }, { params: { access_token: token } }), beforeDispatch);
     return requireWriteField(response.data, 'media_id', 'Add draft');
   }
 
@@ -107,10 +109,10 @@ export class WeChatAPIClient {
     }
   }
 
-  async updateDraft(mediaId: string, index: number, article: any): Promise<void> {
+  async updateDraft(mediaId: string, index: number, article: any, beforeDispatch?: () => void): Promise<void> {
     const token = await this.getAccessToken();
     const response = await this.write('Update draft', () => this.http.post('/cgi-bin/draft/update',
-      { media_id: mediaId, index, articles: article }, { params: { access_token: token } }));
+      { media_id: mediaId, index, articles: article }, { params: { access_token: token } }), beforeDispatch);
     if (responseObject(response.data)?.errcode !== 0) throw new UnknownWriteOutcomeError('Update draft');
   }
 }

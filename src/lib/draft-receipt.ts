@@ -54,11 +54,11 @@ export function validatedDraft(): DraftOutcome {
 }
 
 // Link an already complete file so neither a collision nor an interrupted write replaces user data.
-function saveNewReceipt(destination: string, line: string) {
-  const temporary = path.join(path.dirname(destination), '.wechat-receipt-' + randomUUID());
+export function writeNewFile(destination: string, content: string) {
+  const temporary = path.join(path.dirname(destination), '.wechat-output-' + randomUUID());
   const file = fs.openSync(temporary, 'wx', 0o600);
   try {
-    fs.writeFileSync(file, line);
+    fs.writeFileSync(file, content);
     fs.linkSync(temporary, destination);
   } finally {
     try { fs.closeSync(file); }
@@ -87,7 +87,7 @@ export async function deliverReceipt<T extends { diagnostics: ReceiptDiagnostic[
   if (destination) {
     try {
       if (allowPath && !allowPath(destination)) throw new Error('Receipt path conflicts with the input directory.');
-      saveNewReceipt(destination, line());
+      writeNewFile(destination, line());
     }
     catch { failed('the receipt file'); ok = false; }
   }

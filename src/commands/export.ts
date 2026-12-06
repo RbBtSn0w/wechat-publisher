@@ -7,6 +7,7 @@ import { normalizeJekyllMarkdown, parseMarkdown, parseMarkdownSource, extractIma
 import { readPortableImage, resolveContainedFile } from '../lib/media';
 import { MermaidRenderer } from '../lib/mermaid-renderer';
 import { FormulaRenderer } from '../lib/formula-renderer';
+import { standalonePreviewHtml } from '../lib/preview-html';
 import { renderMarkdownToWechat } from '@rbbtsn0w/wechat-markdown';
 import { LEGACY_THEME_NAME } from '../lib/theme-registry';
 import { decodeHtmlEntities, normalizeLinksAndFootnotes, preserveCodeBlockSpaces } from '../lib/converter';
@@ -374,19 +375,7 @@ function writePreview(destination: string, sourcePath: string, finalHtml: string
     if (source.dev === output.dev && source.ino === output.ino) throw new Error('Output must not overwrite the source file.');
   }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const previewHtml = [
-    '<!doctype html>',
-    '<html>',
-    '<head>',
-    '<meta charset="utf-8">',
-    '<title>WeChat article preview</title>',
-    '</head>',
-    '<body>',
-    finalHtml,
-    '</body>',
-    '</html>',
-    '',
-  ].join('\n');
+  const previewHtml = standalonePreviewHtml(finalHtml);
   fs.writeFileSync(outPath, previewHtml, 'utf8');
   return { path: outPath, sha256: createHash('sha256').update(previewHtml, 'utf8').digest('hex') };
 }
