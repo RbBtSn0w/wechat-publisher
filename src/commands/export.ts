@@ -1,9 +1,12 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { maskProtectedRegions, replaceSourceRegions } from '../lib/source-regions';
 import { normalizeJekyllMarkdown, parseMarkdown, parseMarkdownSource, extractImagePaths, replaceImagePaths } from '../lib/parser';
 import { readPortableImage, resolveContainedFile } from '../lib/media';
+import { MermaidRenderer } from '../lib/mermaid-renderer';
+import { FormulaRenderer } from '../lib/formula-renderer';
 import { standalonePreviewHtml } from '../lib/preview-html';
 import { renderMarkdownToWechat } from '@rbbtsn0w/wechat-markdown';
 import { LEGACY_THEME_NAME } from '../lib/theme-registry';
@@ -220,25 +223,62 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
     })));
     const themeName = options.theme || LEGACY_THEME_NAME;
     let imageError: unknown;
-    const sdkResult = await renderMarkdownToWechat(renderSource, {
-      theme: themeName,
-      macCodeBlock: true,
-      footnoteLinks: false,
-      resolveImage: resource => {
-        const original = decodeHtmlEntities(resource).replace(localSchemeMarker, 'local://');
-        if (/^[a-z][a-z0-9+.-]*:/i.test(original)
-          && !/^(?:https?:|data:)/i.test(original) && !original.startsWith('local://')) {
-          imageError = new Error(`Unsupported local image URI: ${original}`);
+    let renderTempDir: string | undefined;
+    const ensureRenderTempDir = (): string => {
+      if (!renderTempDir) {
+        renderTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-publisher-export-'));
+        if (process.platform !== 'win32') {
+          fs.chmodSync(renderTempDir, 0o700);
         }
-        // SDK substitutions replace arbitrary prose too; only our final img-attribute pass may inline.
-        return resource;
-      },
-    });
-    if (imageError) {
-      if (report) report.errorCode = 'MEDIA_ERROR';
-      throw imageError;
+      }
+      return renderTempDir;
+    };
+    let mermaidRenderer: MermaidRenderer | undefined;
+    let formulaRenderer: FormulaRenderer | undefined;
+    try {
+      const sdkResult = await renderMarkdownToWechat(renderSource, {
+        theme: themeName,
+        macCodeBlock: true,
+        footnoteLinks: false,
+        services: {
+          mermaidRenderer: {
+            renderToImage: async code => {
+              mermaidRenderer ??= new MermaidRenderer(path.join(ensureRenderTempDir(), 'mermaid'));
+              return readPortableImage(await mermaidRenderer.renderToImage(code));
+            },
+          },
+          formulaRenderer: {
+            renderToImage: async (expression, display) => {
+              formulaRenderer ??= new FormulaRenderer(path.join(ensureRenderTempDir(), 'formulas'));
+              return readPortableImage(await formulaRenderer.renderToImage(expression, display));
+            },
+          },
+        },
+        resolveImage: resource => {
+          const original = decodeHtmlEntities(resource).replace(localSchemeMarker, 'local://');
+          if (/^[a-z][a-z0-9+.-]*:/i.test(original)
+            && !/^(?:https?:|data:)/i.test(original) && !original.startsWith('local://')) {
+            imageError = new Error(`Unsupported local image URI: ${original}`);
+          }
+          // SDK substitutions replace arbitrary prose too; only our final img-attribute pass may inline.
+          return resource;
+        },
+      });
+      if (imageError) {
+        if (report) report.errorCode = 'MEDIA_ERROR';
+        throw imageError;
+      }
+      for (const diagnostic of sdkResult.diagnostics) {
+        if (diagnostic.code === 'MERMAID_RENDER_FAILED' || diagnostic.code === 'FORMULA_RENDER_FAILED') {
+          log(`⚠️  [${diagnostic.code}] ${diagnostic.message}`);
+        }
+      }
+      baseHtml = sdkResult.html.split(localSchemeMarker).join('local://');
+    } finally {
+      if (renderTempDir) {
+        fs.rmSync(renderTempDir, { recursive: true, force: true });
+      }
     }
-    baseHtml = sdkResult.html.split(localSchemeMarker).join('local://');
   }
 
   if (report) report.errorCode = 'MEDIA_ERROR';
