@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { AppConfig } from '../types';
-import { checkBusinessError, requireWriteField, responseObject, WeChatHttpRejectedError, UnknownWriteOutcomeError } from './write-outcome';
+import { checkBusinessError, requireWriteField, responseObject, WeChatHttpRejectedError, WeChatRejectedError, UnknownWriteOutcomeError } from './write-outcome';
 export { UnknownWriteOutcomeError } from './write-outcome';
 
 export class WeChatAPIClient {
@@ -71,7 +71,20 @@ export class WeChatAPIClient {
     const response = await this.read(() => this.http.get('/cgi-bin/token', {
       params: { grant_type: 'client_credential', appid: this.config.appId, secret: this.config.appSecret },
     }));
-    checkBusinessError(response.data, 'Get access token');
+    try {
+      checkBusinessError(response.data, 'Get access token');
+    } catch (error) {
+      if (
+        error instanceof WeChatRejectedError &&
+        error.errcode === 40125 &&
+        this.config.credentialSource?.appSecret
+      ) {
+        const enriched = new WeChatRejectedError('Get access token', error.errcode);
+        enriched.message = `${error.message} (appSecret source: ${this.config.credentialSource.appSecret})`;
+        throw enriched;
+      }
+      throw error;
+    }
     const data = responseObject(response.data);
     if (!data || typeof data.access_token !== 'string' || !data.access_token.trim()
       || typeof data.expires_in !== 'number' || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {

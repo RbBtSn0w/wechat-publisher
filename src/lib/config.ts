@@ -4,62 +4,151 @@ import yaml from 'yaml';
 import dotenv from 'dotenv';
 import { AppConfig } from '../types';
 
-dotenv.config();
+interface CredentialResolution {
+  value?: string;
+  source?: string;
+}
+
+function readDotEnv(cwd: string): Record<string, string> {
+  const dotEnvPath = path.resolve(cwd, '.env');
+  if (!fs.existsSync(dotEnvPath) || !fs.statSync(dotEnvPath).isFile()) {
+    return {};
+  }
+  return dotenv.parse(fs.readFileSync(dotEnvPath, 'utf8'));
+}
+
+function resolveCredential(options: {
+  primaryKey: string;
+  legacyKey: string;
+  dotEnvValues: Record<string, string>;
+  ymlValue?: string;
+  configLabel: string;
+}): CredentialResolution {
+  const { primaryKey, legacyKey, dotEnvValues, ymlValue, configLabel } = options;
+
+  const candidates: Array<{ origin: 'process.env' | '.env'; key: string; value: string | undefined }> = [
+    { origin: 'process.env', key: primaryKey, value: process.env[primaryKey] },
+    { origin: '.env', key: primaryKey, value: dotEnvValues[primaryKey] },
+    { origin: 'process.env', key: legacyKey, value: process.env[legacyKey] },
+    { origin: '.env', key: legacyKey, value: dotEnvValues[legacyKey] },
+  ];
+
+  const winner = candidates.find((candidate) => Boolean(candidate.value));
+  const dotEnvCandidate = dotEnvValues[primaryKey]
+    ? { key: primaryKey, value: dotEnvValues[primaryKey] }
+    : dotEnvValues[legacyKey]
+      ? { key: legacyKey, value: dotEnvValues[legacyKey] }
+      : undefined;
+
+  if (winner) {
+    if (winner.origin === 'process.env' && dotEnvCandidate && winner.value !== dotEnvCandidate.value) {
+      const dotEnvTarget = winner.key === dotEnvCandidate.key ? '.env' : `.env (${dotEnvCandidate.key})`;
+      console.warn(
+        `⚠️ Notice: ${winner.key} from environment variable differs from ${dotEnvTarget} and will take precedence. If you recently updated .env, update or unset ${winner.key} in your shell.`
+      );
+    }
+
+    if (ymlValue && winner.value !== ymlValue) {
+      const sourceLabel = winner.origin === '.env' ? '.env' : 'environment variable';
+      console.warn(
+        `⚠️ Notice: ${winner.key} from ${sourceLabel} differs from config file (${configLabel}) and will take precedence. If you recently updated the config file, update or unset it.`
+      );
+    }
+
+    return {
+      value: winner.value,
+      source: `${winner.origin}:${winner.key}`,
+    };
+  }
+
+  if (ymlValue) {
+    return {
+      value: ymlValue,
+      source: `config:${configLabel}`,
+    };
+  }
+
+  return {};
+}
 
 export function loadConfig(
   configPath = 'wechat.config.yml',
   options: { requireCredentials?: boolean } = {}
 ): AppConfig {
-  let fullPath = path.resolve(process.cwd(), configPath);
-  
+  const cwd = process.cwd();
+  let fullPath = path.resolve(cwd, configPath);
+  let configLabel = path.basename(fullPath);
+
   // Backward compatibility with older default name
-  if (!fs.existsSync(fullPath) && configPath === 'wechat.config.yml') {
-    const legacyPath = path.resolve(process.cwd(), '.wechat.yml');
-    if (fs.existsSync(legacyPath)) {
-      fullPath = legacyPath;
+  if (configPath === 'wechat.config.yml') {
+    const legacyCandidates = [
+      { label: '.wechat.yml', abs: path.resolve(cwd, '.wechat.yml') },
+      { label: 'wechat-publisher/.wechat.yml', abs: path.resolve(cwd, 'wechat-publisher', '.wechat.yml') },
+    ];
+
+    if (fs.existsSync(fullPath)) {
+      configLabel = 'wechat.config.yml';
+      for (const candidate of legacyCandidates) {
+        if (fs.existsSync(candidate.abs)) {
+          console.warn(
+            `⚠️ Notice: Found shadowed legacy config file ${candidate.label} alongside wechat.config.yml; ignoring ${candidate.label}.`
+          );
+        }
+      }
     } else {
-      const subProjectPath = path.resolve(process.cwd(), 'wechat-publisher', '.wechat.yml');
-      if (fs.existsSync(subProjectPath)) {
-        fullPath = subProjectPath;
+      const fallback = legacyCandidates.find((candidate) => fs.existsSync(candidate.abs));
+      if (fallback) {
+        fullPath = fallback.abs;
+        configLabel = fallback.label;
+        console.warn(
+          `⚠️ Deprecation warning: Loading legacy config ${fallback.label}. Please migrate to wechat.config.yml + .env.`
+        );
       }
     }
   }
 
   let ymlConfig: Partial<AppConfig> = {};
-  
+
   if (fs.existsSync(fullPath)) {
     const fileContents = fs.readFileSync(fullPath, 'utf8');
     ymlConfig = yaml.parse(fileContents) || {};
   }
 
-  const envSecretKey = process.env.WECHAT_APP_SECRET ? 'WECHAT_APP_SECRET' : process.env.APP_SECRET ? 'APP_SECRET' : undefined;
-  const envSecret = envSecretKey ? process.env[envSecretKey] : undefined;
-  if (envSecret && ymlConfig.appSecret && envSecret !== ymlConfig.appSecret) {
-    console.warn(
-      `⚠️ Notice: ${envSecretKey} from environment variable differs from config file (` +
-        path.basename(fullPath) +
-        ') and will take precedence. If you recently updated the config file, update or unset your environment variable.'
-    );
-  }
+  const dotEnvValues = readDotEnv(cwd);
 
-  const envIdKey = process.env.WECHAT_APP_ID ? 'WECHAT_APP_ID' : process.env.APP_ID ? 'APP_ID' : undefined;
-  const envId = envIdKey ? process.env[envIdKey] : undefined;
-  if (envId && ymlConfig.appId && envId !== ymlConfig.appId) {
-    console.warn(
-      `⚠️ Notice: ${envIdKey} from environment variable differs from config file (` +
-        path.basename(fullPath) +
-        ') and will take precedence. If you recently updated the config file, update or unset your environment variable.'
-    );
-  }
+  const secretResolution = resolveCredential({
+    primaryKey: 'WECHAT_APP_SECRET',
+    legacyKey: 'APP_SECRET',
+    dotEnvValues,
+    ymlValue: ymlConfig.appSecret,
+    configLabel,
+  });
 
-  const appId = envId || ymlConfig.appId;
-  const appSecret = envSecret || ymlConfig.appSecret;
+  const idResolution = resolveCredential({
+    primaryKey: 'WECHAT_APP_ID',
+    legacyKey: 'APP_ID',
+    dotEnvValues,
+    ymlValue: ymlConfig.appId,
+    configLabel,
+  });
+
+  const appId = idResolution.value;
+  const appSecret = secretResolution.value;
 
   if (options.requireCredentials !== false) requireCredentials({ appId, appSecret });
+
+  const credentialSource =
+    idResolution.source || secretResolution.source
+      ? {
+          ...(idResolution.source ? { appId: idResolution.source } : {}),
+          ...(secretResolution.source ? { appSecret: secretResolution.source } : {}),
+        }
+      : undefined;
 
   return {
     appId: appId || '',
     appSecret: appSecret || '',
+    ...(credentialSource ? { credentialSource } : {}),
     baseUrl: ymlConfig.baseUrl || 'https://api.weixin.qq.com',
     siteUrl: ymlConfig.siteUrl || '',
     postsDir: ymlConfig.postsDir || '_posts',

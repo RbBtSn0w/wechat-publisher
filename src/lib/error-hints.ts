@@ -1,5 +1,4 @@
-const IP_WHITELIST_URL =
-  'https://developers.weixin.qq.com/console/product/mp/wx1ef3c52fafa09019?tab1=basicInfo&tab2=dev';
+const IP_WHITELIST_URL = 'https://mp.weixin.qq.com/';
 
 interface ErrorHint {
   /** Keywords to match against the error message (case-insensitive). */
@@ -18,6 +17,14 @@ const ERROR_HINTS: ErrorHint[] = [
       /white\s*list/i,
     ],
     hint: `💡 如果是 IP 地址问题，请访问微信公众平台后台的「IP白名单」更新 IP 地址：\n   ${IP_WHITELIST_URL}`,
+  },
+  {
+    patterns: [/\b40125\b/, /invalid\s*appsecret/i],
+    hint: [
+      '💡 如果是 AppSecret 无效 (40125)：',
+      '   1. 请确认 WECHAT_APP_ID 与 WECHAT_APP_SECRET 匹配且未在公众平台重新生成或重置；',
+      '   2. 检查当前终端是否存在继承的环境变量 WECHAT_APP_SECRET 覆盖了 .env（可运行 `unset WECHAT_APP_SECRET` 后重试）。',
+    ].join('\n'),
   },
 ];
 
