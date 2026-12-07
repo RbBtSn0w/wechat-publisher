@@ -183,6 +183,23 @@ function verifyRendered(html) {
   }
 
 
+  const articleBrief = path.join(fixtures, 'public-article-brief.json');
+  fs.writeFileSync(articleBrief, JSON.stringify({ schemaVersion: 1, taskId: 'package-task', contentId: 'package-content',
+    goal: 'Verify installed association', completion: 'export',
+    manuscript: { path: source, sha256: exported.source.sha256 } }));
+  const linked = spawnSync(process.execPath, [cli, 'link-article', articleBrief, '--account-id', 'synthetic-account',
+    '--article-url', 'https://mp.weixin.qq.com/s?__biz=c3ludGhldGlj&mid=123&idx=2&sn=0123456789abcdef0123456789abcdef',
+    '--association-dir', path.join(fixtures, 'article-associations'), '--confirm'], { encoding: 'utf8' });
+  assert.equal(linked.status, 0, linked.stderr);
+  const articleReceipt = JSON.parse(linked.stdout);
+  assert.equal(articleReceipt.status, 'linked');
+  assert.equal(articleReceipt.contentId, 'package-content');
+  assert.equal(articleReceipt.article.identity.index, 2);
+  assert.equal(articleReceipt.article.verification, 'user_confirmed');
+  assert.equal(articleReceipt.draft, null);
+  assert.deepEqual(articleReceipt.analysis, { destination: null, dataStatus: 'unknown' });
+  assert.equal(createHash('sha256').update(fs.readFileSync(source)).digest('hex'), exported.source.sha256);
+
   function checkFailure(args, code) {
     const processResult = spawnSync(process.execPath, [cli, 'export', source, ...args, '--json'], { encoding: 'utf8' });
     assert.equal(processResult.status, 1, processResult.stderr);

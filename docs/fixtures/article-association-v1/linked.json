@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "status": "linked",
+  "taskId": "task-synthetic-1",
+  "contentId": "story-synthetic-1",
+  "account": "synthetic-account",
+  "source": {
+    "path": "/workspace/article.md",
+    "sha256": "c64aa9a1e2884a34214f2f57e51b58f777827c6ce5052d3f210ed6fb722b6fd7"
+  },
+  "revision": "00000000-0000-4000-8000-000000000001",
+  "article": {
+    "url": "https://mp.weixin.qq.com/s?__biz=c3ludGhldGlj&mid=123&idx=2&sn=0123456789abcdef0123456789abcdef",
+    "identity": {
+      "biz": "c3ludGhldGlj",
+      "mid": "123",
+      "index": 2
+    },
+    "verification": "user_confirmed"
+  },
+  "draft": {
+    "mediaId": "synthetic-draft",
+    "index": 1,
+    "bindingVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "analysis": {
+    "destination": "https://analysis.example/articles",
+    "dataStatus": "unknown"
+  },
+  "diagnostics": [],
+  "nextAction": "open_analysis_destination"
+}
