@@ -27,7 +27,8 @@ interface PublishDirOptions {
 type PersistBatch = ReturnType<BatchCheckpoint['prepare']>['persist'];
 
 export async function publishDirCommand(directory: string, options: PublishDirOptions) {
-  if (options.json || options.receipt || options.checkpoint || options.resume || options.reconcileItem || options.mediaId) {
+  if (options.json || options.receipt || options.checkpoint !== undefined || options.resume
+    || options.reconcileItem !== undefined || options.mediaId !== undefined) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.on('SIGINT', stop);
@@ -52,7 +53,8 @@ export async function publishDirCommand(directory: string, options: PublishDirOp
 
 async function publishDirResult(directory: string, options: PublishDirOptions, signal?: AbortSignal) {
   const run: DirectoryRun = { items: [], account: null, diagnostics: [], stage: 'preflight' };
-  const checkpoint = options.checkpoint ? new BatchCheckpoint(options.checkpoint) : undefined;
+  const checkpoint = options.checkpoint?.trim() ? new BatchCheckpoint(options.checkpoint) : undefined;
+  const reconciling = options.reconcileItem !== undefined || options.mediaId !== undefined;
   let persist: PersistBatch | undefined;
   const recordFailure = (error: unknown) => {
     if (error instanceof BatchCheckpointError) {
@@ -67,16 +69,19 @@ async function publishDirResult(directory: string, options: PublishDirOptions, s
         run.current.nextAction = 'inspect_assets';
       }
     } else {
-      const failure = draftFailure(run.stage, error);
+      const assetValidationFailed = run.stage === 'assets' && error instanceof ArticleValidationError;
+      const failure = assetValidationFailed
+        ? draftOutcome('failed', 'assets', 'correct_input', 'PREPARATION_FAILED', 'Correct the article before continuing.')
+        : draftFailure(run.stage, error);
       if (error instanceof ArticleValidationError) {
         for (const { severity, code, message, line } of error.diagnostics) {
           failure.diagnostics.push({ severity, code, message, line });
         }
       }
-      if (run.current) {
+      if (run.current && run.items.includes(run.current)) {
         recordOutcome(run.current, failure);
-        // Only a definite rejection can clear a persisted unknown write.
-        if (error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError) persist?.();
+        // Local validation runs between acknowledged uploads, before any draft write.
+        if (assetValidationFailed || error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError) persist?.();
       } else run.diagnostics.push(...failure.diagnostics);
     }
   };
@@ -85,8 +90,9 @@ async function publishDirResult(directory: string, options: PublishDirOptions, s
     catch (error) { recordFailure(error); }
   };
   try {
-    if (((options.resume || options.reconcileItem) && !checkpoint) || (options.dryRun && checkpoint)
-      || Boolean(options.reconcileItem) !== Boolean(options.mediaId) || (options.resume && options.reconcileItem)) {
+    if ((options.checkpoint !== undefined && !checkpoint) || ((options.resume || reconciling) && !checkpoint)
+      || (options.dryRun && checkpoint) || (reconciling && (!options.reconcileItem?.trim() || !options.mediaId?.trim()))
+      || (options.resume && reconciling)) {
       throw new BatchCheckpointError('BATCH_CHECKPOINT_OPTIONS', 'Supply the original checkpoint for resume or read-only reconciliation. Reconciliation requires an item directory and media ID.');
     }
     if (checkpoint) await checkpoint.exclusive(directory, perform);
@@ -161,15 +167,19 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
   if (!dirs.length) throw new Error('No valid draft directories found under ' + root + '.');
   checkpoint?.assertOutsideInputs(dirs);
   const log = run ? undefined : console.log;
+  const continuing = Boolean(options.resume || options.reconcileItem !== undefined);
+  const items: DirectoryItem[] = [];
   const inputs = dirs.map(dir => {
     const item = run ? pendingDirectory(dir) : undefined;
-    if (item) run?.items.push(item);
+    if (item) items.push(item);
     return { dir, item, ...snapshot(dir, item) };
   });
+  // A continuation can only report item outcomes once its original checkpoint has been verified.
+  if (run && !continuing) run.items = items;
   const config = loadConfig(options.config, { requireCredentials: !options.dryRun && !run });
   if (run) {
     run.account = config.appId || null;
-    for (const item of run.items) item.account = run.account;
+    for (const item of items) item.account = run.account;
     if (!options.dryRun) requireCredentials(config);
   }
   const cache = new ResourceCache(options.dryRun ? undefined : { scope: cacheScope(config) });
@@ -181,10 +191,10 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
     if (dirs.length > 1) log?.('\nProcessing draft directory: ' + path.basename(dir));
     prepared.push(await prepareDirectory(dir, source, cache, config, Boolean(options.strict), item, signal));
   }
-  const state = checkpoint?.prepare(config, Boolean(options.all), Boolean(options.strict),
-    Boolean(options.resume || options.reconcileItem), run!.items);
+  const state = checkpoint?.prepare(config, Boolean(options.all), Boolean(options.strict), continuing, items);
   const persist = state?.persist;
   if (persist && run) {
+    run.items = items;
     registerPersist?.(persist);
     run.current = undefined;
     run.stage = 'lookup';
@@ -207,8 +217,11 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
       }
       return;
     }
-    if (run.items.some(item => item.status === 'uncertain' || item.status === 'failed')) {
+    if (run.items.some(item => item.status === 'uncertain' || (item.status === 'failed' && item.nextAction !== 'correct_input'))) {
       throw new BatchCheckpointError('BATCH_WRITE_PENDING', 'Inspect the recorded batch before resuming. Unknown draft or media writes will not be replayed.');
+    }
+    if (run.items.some(item => item.status === 'failed')) {
+      throw new BatchCheckpointError('BATCH_INPUT_CORRECTION_REQUIRED', 'Correct the affected input and start a new batch with only drafts that were not created.');
     }
   }
 

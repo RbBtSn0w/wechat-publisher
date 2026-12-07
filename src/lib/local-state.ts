@@ -2,9 +2,26 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+function syncDirectory(directory: string) {
+  // Node cannot open a directory descriptor for fsync on Windows.
+  if (process.platform === 'win32') return;
+  const descriptor = fs.openSync(directory, 'r');
+  try { fs.fsyncSync(descriptor); }
+  finally { fs.closeSync(descriptor); }
+}
+
 export async function withStateLock<T>(directory: string, busy: () => Error, perform: () => Promise<T>): Promise<T> {
   const lock = path.join(directory, '.lock');
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const created = fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (created) {
+    const existingParent = path.dirname(path.resolve(created));
+    let parent = path.dirname(path.resolve(directory));
+    for (;;) {
+      syncDirectory(parent);
+      if (parent === existingParent) break;
+      parent = path.dirname(parent);
+    }
+  }
   try { fs.mkdirSync(lock, { mode: 0o700 }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw busy();
@@ -28,6 +45,7 @@ export function replaceStateFile(destination: string, value: unknown) {
     }
     fs.renameSync(temporary, destination);
     written = false;
+    syncDirectory(path.dirname(destination));
   } finally {
     if (written) fs.unlinkSync(temporary);
   }

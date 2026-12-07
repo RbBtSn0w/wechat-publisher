@@ -7,6 +7,36 @@ import { runCli, withDraftEndpoint } from './helpers/receipt-cli';
 const fixtures = path.resolve(__dirname, '../docs/fixtures/publish-dir-result-v1/input');
 const args = ['publish-dir', 'drafts', '--all', '--checkpoint', 'checkpoint'];
 
+test('batch content validation records confirmed asset replies and blocks only for input correction', async () => {
+  await withDraftEndpoint((route, _body, res) => {
+    if (route === 'media/uploadimg') res.end(JSON.stringify({ url: 'https://mmbiz.qpic.cn/mmbiz_png/' + 'a'.repeat(2200) }));
+    else if (route === 'draft/add') res.end('{"media_id":"confirmed-first"}');
+    else res.writeHead(404).end();
+  }, async (root, calls) => {
+    const input = path.join(root, 'drafts', 'draft-2');
+    fs.mkdirSync(input, { recursive: true });
+    fs.cpSync(path.join(fixtures, 'draft-1'), path.join(root, 'drafts', 'draft-1'), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../docs/fixtures/sync-result-v1/cover.png'), path.join(input, 'cover.png'));
+    fs.writeFileSync(path.join(input, 'draft.json'), JSON.stringify({ articles: [{ title: 'Synthetic article',
+      content: '<p>Text</p><img src="local://cover.png">', thumb_media_id: 'existing-cover' }] }));
+    fs.appendFileSync(path.join(root, 'wechat.config.yml'), '\nlimits:\n  contentBytes: 1600\n');
+
+    const result = await runCli(root, args);
+    expect(result.code, result.stderr).toBe(1);
+    const receipt = JSON.parse(result.stdout);
+    expect(receipt.status).toBe('partial');
+    expect(receipt.items[0]).toMatchObject({ status: 'created', draft: { mediaId: 'confirmed-first' } });
+    expect(receipt.items[1]).toMatchObject({ status: 'failed', stage: 'assets', nextAction: 'correct_input' });
+    expect(receipt.items[1].diagnostics).toContainEqual(expect.objectContaining({ code: 'ARTICLE_CONTENT_BYTES_TOO_LARGE' }));
+    const checkpoint = JSON.parse(fs.readFileSync(path.join(root, 'checkpoint', 'batch-state.json'), 'utf8'));
+    expect(checkpoint.items).toEqual(receipt.items);
+    const resumed = JSON.parse((await runCli(root, [...args, '--resume'])).stdout);
+    expect(resumed.items).toEqual(receipt.items);
+    expect(resumed.diagnostics[0].code).toBe('BATCH_INPUT_CORRECTION_REQUIRED');
+    expect(calls).toEqual(['token', 'draft/add', 'media/uploadimg']);
+  });
+}, 30000);
+
 test('a checkpoint cannot be inside a selected draft reached through a symlink', async () => {
   await withDraftEndpoint((_route, _body, res) => res.end('{"media_id":"unexpected-write"}'), async (root, calls) => {
     const inputs = path.join(root, 'drafts');
@@ -21,6 +51,25 @@ test('a checkpoint cannot be inside a selected draft reached through a symlink',
     expect(fs.readdirSync(linked).filter(name => name.endsWith('.json'))).toEqual(['draft.json']);
   });
 }, 30000);
+
+test('blank reconciliation arguments cannot fall through to live publishing', async () => {
+  await withDraftEndpoint((_route, _body, res) => res.end('{"media_id":"unexpected-write"}'), async (root, calls) => {
+    fs.cpSync(path.join(fixtures, 'draft-1'), path.join(root, 'draft'), { recursive: true });
+    for (const options of [
+      ['--reconcile-item', '', '--media-id', ''],
+      ['--json', '--reconcile-item', '', '--media-id', ''],
+      ['--checkpoint', 'checkpoint', '--reconcile-item', '  ', '--media-id', '  '],
+      ['--checkpoint', 'checkpoint', '--reconcile-item', '.'],
+      ['--checkpoint', '', '--reconcile-item', '.', '--media-id', 'media-1'],
+    ]) {
+      const result = await runCli(root, ['publish-dir', 'draft', ...options]);
+      expect(result.code, result.stdout).toBe(1);
+      expect(JSON.parse(result.stdout).diagnostics[0].code).toBe('BATCH_CHECKPOINT_OPTIONS');
+      expect(calls).toEqual([]);
+    }
+    expect(fs.existsSync(path.join(root, 'checkpoint'))).toBe(false);
+  });
+}, 40000);
 
 test('a partial batch resumes after its confirmed draft without creating it again', async () => {
   const submitted: string[] = [];
@@ -38,6 +87,16 @@ test('a partial batch resumes after its confirmed draft without creating it agai
     const first = await runCli(root, args, '', false, process => { child = process; });
     expect(first.stdout && JSON.parse(first.stdout).items.map((item: { status: string }) => item.status), first.stderr)
       .toEqual(['created', 'unattempted', 'unattempted']);
+    const second = path.join(root, 'drafts', 'draft-2', 'draft.json');
+    const original = fs.readFileSync(second);
+    fs.writeFileSync(second, '{');
+    const invalid = await runCli(root, [...args, '--resume']);
+    expect(invalid.code, invalid.stderr).toBe(1);
+    const invalidReceipt = JSON.parse(invalid.stdout);
+    expect(invalidReceipt.items).toEqual([]);
+    expect(invalidReceipt.diagnostics).toContainEqual(expect.objectContaining({ code: 'DRAFT_JSON_INVALID' }));
+    expect(submitted).toEqual(['draft-1']);
+    fs.writeFileSync(second, original);
     const resumed = await runCli(root, [...args, '--resume']);
     expect(resumed.code, resumed.stderr).toBe(0);
     expect(JSON.parse(resumed.stdout).items.map((item: { draft: { mediaId: string } }) => item.draft.mediaId))
@@ -73,6 +132,17 @@ test('an unknown partial batch is recoverable from its checkpoint even if receip
     const first = await runCli(root, [...args, '--receipt', 'occupied.json']);
     expect(first.stdout && JSON.parse(first.stdout).status, first.stderr).toBe('partial');
     const before = [...calls];
+    const checkpoint = path.join(root, 'checkpoint', 'batch-state.json');
+    const saved = fs.readFileSync(checkpoint, 'utf8');
+    const malformed = JSON.parse(saved);
+    malformed.items[1].status = ['uncertain'];
+    fs.writeFileSync(checkpoint, JSON.stringify(malformed));
+    try {
+      const invalid = await runCli(root, [...args, '--resume']);
+      expect(invalid.code, invalid.stderr).toBe(1);
+      expect(JSON.parse(invalid.stdout).diagnostics[0].code).toBe('BATCH_CHECKPOINT_INVALID');
+      expect(calls).toEqual(before);
+    } finally { fs.writeFileSync(checkpoint, saved); }
     const resumed = await runCli(root, [...args, '--resume']);
     expect(resumed.code).toBe(1);
     const receipt = JSON.parse(resumed.stdout);

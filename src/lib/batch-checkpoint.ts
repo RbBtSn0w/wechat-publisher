@@ -152,10 +152,11 @@ function matchesCheckpointItem(value: unknown, expected: DirectoryItem) {
   if (!item || item.directory !== expected.directory || item.account !== expected.account
     || bindingHash(item.source) !== bindingHash(expected.source)
     || !Array.isArray(item.diagnostics) || typeof item.nextAction !== 'string'
-    || !['preflight', 'lookup', 'assets', 'draft'].includes(String(item.stage))) return false;
+    || typeof item.stage !== 'string' || !['preflight', 'lookup', 'assets', 'draft'].includes(item.stage)) return false;
   if (item.status === 'created') {
     const draft = responseObject(item.draft);
     return Boolean(item.stage === 'draft' && draft && typeof draft.mediaId === 'string' && draft.mediaId.trim() && draft.index === 0);
   }
-  return item.draft === null && ['unattempted', 'uncertain', 'rejected', 'failed', 'preflight_failed'].includes(String(item.status));
+  return item.draft === null && typeof item.status === 'string'
+    && ['unattempted', 'uncertain', 'rejected', 'failed', 'preflight_failed'].includes(item.status);
 }

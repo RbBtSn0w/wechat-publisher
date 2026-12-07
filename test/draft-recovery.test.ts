@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { runCli, withDraftEndpoint } from './helpers/receipt-cli';
@@ -162,3 +163,26 @@ test('a fresh process recovers an identical recorded preview after receipt deliv
     expect(calls).toEqual([]);
   });
 }, 40000);
+
+test.skipIf(process.platform === 'win32')('preview recovery rejects a FIFO without waiting for a writer', async () => {
+  await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
+    writePost(root);
+    const args = ['sync', 'article.md', '--json', '--content-id', 'story', '--binding-dir', 'bindings',
+      '--dry-run', '--preview-output', 'preview.html'];
+    const first = await runCli(root, args);
+    expect(first.code, first.stderr).toBe(0);
+    const output = path.join(root, 'preview.html');
+    fs.unlinkSync(output);
+    execFileSync('mkfifo', [output]);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const recovery = await runCli(root, args, '', false, child => {
+        timeout = setTimeout(() => child.kill('SIGKILL'), 5000);
+      });
+      expect(recovery.code, 'recovery must return without waiting for the FIFO').toBe(1);
+      expect(JSON.parse(recovery.stdout).diagnostics[0].code).toBe('BINDING_PREVIEW_FAILED');
+      expect(fs.lstatSync(output).isFIFO()).toBe(true);
+      expect(calls).toEqual([]);
+    } finally { clearTimeout(timeout); }
+  });
+}, 30000);

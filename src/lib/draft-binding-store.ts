@@ -115,7 +115,7 @@ export class DraftBindingStore {
         throw new Error('Preview destination belongs to a different version.');
       }
       if (previewOutputExists(artifact.path)) {
-        const descriptor = fs.openSync(artifact.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+        const descriptor = fs.openSync(artifact.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
         try {
           const stat = fs.fstatSync(descriptor);
           if (!stat.isFile() || stat.size !== Buffer.byteLength(html)

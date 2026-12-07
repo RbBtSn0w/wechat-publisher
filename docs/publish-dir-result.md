@@ -38,6 +38,10 @@ wechat-pub publish-dir ./drafts --all --checkpoint ./draft-run --resume
 
 Keep the checkpoint outside the draft inputs. Before resuming, the CLI checks the original account and endpoint, directory order, JSON and media bytes, and preflight options. Confirmed drafts are retained and skipped. A pending write stops resumption for inspection. A killed process can leave an empty `.lock` directory. Confirm that no process is using the checkpoint before removing this lock.
 
+If the inputs fail validation or the checkpoint cannot be verified, the receipt reports the failure with an empty `items` array. The original checkpoint remains available for inspection. On macOS and Linux, the CLI syncs the checkpoint file and directory before dispatch. Windows retains atomic checkpoint replacement, with no equivalent directory sync through Node.
+
+If WeChat acknowledged the preceding asset uploads but the resolved content fails local validation, the checkpoint records `failed` with `correct_input`. Keep that checkpoint as evidence, correct the affected input, and start a new checkpoint with only the drafts that have not been created.
+
 For an uncertain draft, inspect the Draft Box and choose an exact media ID. Verification reads the selected draft and compares the ordered articles with the recorded submission. It performs no remote writes. When it confirms the match, resume to proceed with any remaining directories.
 
 ```sh
