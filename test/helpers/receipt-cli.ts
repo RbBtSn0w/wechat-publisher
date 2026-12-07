@@ -45,7 +45,12 @@ export function runCli(root: string, args: string[], input = '', brokenStdout = 
   const child = spawn(process.execPath, ['-r', require.resolve('ts-node/register/transpile-only'),
     path.join(repository, 'bin/wechat-pub.ts'), ...args], {
     cwd: root, stdio: ['pipe', fd ?? 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, TS_NODE_PROJECT: path.join(repository, 'tsconfig.json') },
+    env: {
+      PATH: process.env.PATH,
+      TS_NODE_PROJECT: path.join(repository, 'tsconfig.json'),
+      XDG_CACHE_HOME: path.join(root, '.xdg-cache'),
+      XDG_STATE_HOME: path.join(root, '.xdg-state'),
+    },
   });
   onSpawn?.(child);
   if (fd !== undefined) fs.closeSync(fd);

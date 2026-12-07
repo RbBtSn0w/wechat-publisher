@@ -1,5 +1,28 @@
-import path from 'path';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+function ensureDir(dir: string): string {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(
+      dir,
+      process.platform !== 'win32' ? { recursive: true, mode: 0o700 } : { recursive: true },
+    );
+  }
+  return dir;
+}
+
+function resolveXdgDir(overrideEnv: string, xdgEnv: string, defaultSegments: string[]): string {
+  const override = process.env[overrideEnv]?.trim();
+  if (override) {
+    return path.resolve(override);
+  }
+  const xdgBase = process.env[xdgEnv]?.trim();
+  if (xdgBase && path.isAbsolute(xdgBase)) {
+    return path.resolve(xdgBase, 'wechat-publisher');
+  }
+  return path.join(os.homedir(), ...defaultSegments, 'wechat-publisher');
+}
 
 /**
  * Robustly find the repository root directory.
@@ -9,58 +32,59 @@ export function getRepoRoot(): string {
   if (cwd.endsWith('wechat-publisher')) {
     return path.dirname(cwd);
   }
-  
+
   const subProjectPath = path.join(cwd, 'wechat-publisher');
   if (fs.existsSync(subProjectPath) && fs.statSync(subProjectPath).isDirectory()) {
     return cwd;
   }
-  
+
   return cwd;
 }
 
 /**
- * Robustly find the wechat-publisher project root directory.
+ * Resolve and lazily create the XDG cache directory for ephemeral render caches and debug logs.
  */
-export function getPublisherRoot(): string {
-  const root = getRepoRoot();
-  return path.join(root, 'wechat-publisher');
+export function getCacheDir(): string {
+  return ensureDir(resolveXdgDir('WECHAT_PUBLISHER_CACHE_DIR', 'XDG_CACHE_HOME', ['.cache']));
 }
 
 /**
- * Get the path to the unified .temp directory.
+ * Resolve and lazily create the XDG state directory for persistent upload caches and draft state.
+ */
+export function getStateDir(): string {
+  return ensureDir(
+    resolveXdgDir('WECHAT_PUBLISHER_STATE_DIR', 'XDG_STATE_HOME', ['.local', 'state']),
+  );
+}
+
+/**
+ * Get the path to the unified cache directory.
  */
 export function getTempDir(): string {
-  const root = getPublisherRoot();
-  const tempDir = path.join(root, '.temp');
-  if (!fs.existsSync(tempDir)) {
-    fs.mkdirSync(tempDir, { recursive: true });
-  }
-  return tempDir;
+  return getCacheDir();
+}
+
+function ensureCacheSubdir(name: string): string {
+  return ensureDir(path.join(getCacheDir(), name));
 }
 
 export const TEMP_PATHS = {
-  get base() { return getTempDir(); },
-  get mermaid() { 
-    const p = path.join(getTempDir(), 'mermaid-cache');
-    if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
-    return p;
+  get base() {
+    return getStateDir();
+  },
+  get mermaid() {
+    return ensureCacheSubdir('mermaid-cache');
   },
   get formula() {
-    const p = path.join(getTempDir(), 'formula-cache');
-    if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
-    return p;
+    return ensureCacheSubdir('formula-cache');
   },
   get remoteImage() {
-    const p = path.join(getTempDir(), 'remote-image-cache');
-    if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
-    return p;
+    return ensureCacheSubdir('remote-image-cache');
   },
   get debug() {
-    const p = path.join(getTempDir(), 'debug');
-    if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
-    return p;
+    return ensureCacheSubdir('debug');
   },
   get cacheFile() {
-    return path.join(getTempDir(), 'wechat-cache.json');
-  }
+    return path.join(getStateDir(), 'wechat-cache.json');
+  },
 };
