@@ -58,6 +58,13 @@ export class BatchCheckpointError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
+function assertOutside(root: string, state: string) {
+  const relative = path.relative(root, state);
+  if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) {
+    throw new BatchCheckpointError('BATCH_CHECKPOINT_LOCATION', 'Keep the checkpoint directory outside all selected draft input directories.');
+  }
+}
+
 export class BatchCheckpoint {
   private readonly directory: string;
   private readonly file: string;
@@ -68,12 +75,6 @@ export class BatchCheckpoint {
   }
 
   async exclusive<T>(draftRoot: string, action: () => Promise<T>) {
-    function assertOutside(root: string, state: string) {
-      const relative = path.relative(root, state);
-      if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) {
-        throw new BatchCheckpointError('BATCH_CHECKPOINT_LOCATION', 'Keep the checkpoint directory outside the draft input directory.');
-      }
-    }
     assertOutside(path.resolve(draftRoot), this.directory);
     return withStateLock(this.directory, () => new BatchCheckpointError(
       'BATCH_CHECKPOINT_BUSY', 'Another process holds the checkpoint. Finish it or inspect the interrupted run.'),
@@ -81,6 +82,11 @@ export class BatchCheckpoint {
       assertOutside(fs.realpathSync(draftRoot), fs.realpathSync(this.directory));
       return action();
     });
+  }
+
+  assertOutsideInputs(directories: string[]) {
+    const state = fs.realpathSync(this.directory);
+    for (const input of directories) assertOutside(fs.realpathSync(input), state);
   }
 
   prepare(config: AppConfig, all: boolean, strict: boolean, resume: boolean, items: DirectoryItem[]) {

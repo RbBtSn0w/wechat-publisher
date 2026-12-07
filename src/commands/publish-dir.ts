@@ -159,6 +159,7 @@ async function runDirectories(directory: string, options: PublishDirOptions, run
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error('Directory not found: ' + root);
   const dirs = options.all ? discoverDraftDirectories(root) : [root];
   if (!dirs.length) throw new Error('No valid draft directories found under ' + root + '.');
+  checkpoint?.assertOutsideInputs(dirs);
   const log = run ? undefined : console.log;
   const inputs = dirs.map(dir => {
     const item = run ? pendingDirectory(dir) : undefined;

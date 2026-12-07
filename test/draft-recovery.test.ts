@@ -114,6 +114,36 @@ test('a lost asset response remains pending and blocks later uploads and draft w
   }, undefined, res => res.destroy());
 }, 40000);
 
+test('final content validation restores the binding after successful asset uploads', async () => {
+  let article: unknown;
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'media/uploadimg') {
+      res.end(JSON.stringify({ url: 'https://mmbiz.qpic.cn/mmbiz_png/' + 'a'.repeat(2200) }));
+    } else if (route === 'draft/add') {
+      [article] = JSON.parse(body).articles;
+      res.end('{"media_id":"corrected"}');
+    } else if (route === 'draft/batchget') {
+      res.end(JSON.stringify({ item: [{ media_id: 'corrected', content: { news_item: [article] } }] }));
+    } else res.writeHead(404).end();
+  }, async (root, calls) => {
+    writePost(root);
+    const source = path.join(root, 'article.md');
+    const original = fs.readFileSync(source, 'utf8');
+    fs.appendFileSync(source, '\n\n![Picture](local://cover.png)');
+    fs.appendFileSync(path.join(root, 'wechat.config.yml'), '\nlimits:\n  contentBytes: 1600\n');
+    const failed = await sync(root, '--create-draft');
+    expect(failed.receipt).toMatchObject({ status: 'failed', stage: 'assets', nextAction: 'correct_input', binding: { state: 'unbound' } });
+    expect(failed.receipt.diagnostics).toContainEqual(expect.objectContaining({ code: 'ARTICLE_CONTENT_BYTES_TOO_LARGE' }));
+    expect(calls).toEqual(['token', 'media/uploadimg', 'material/add_material']);
+    fs.writeFileSync(source, original);
+    const corrected = await sync(root, '--create-draft');
+    expect(corrected.receipt).toMatchObject({ status: 'created', draft: { mediaId: 'corrected' }, binding: { state: 'current' } });
+    expect(calls.filter(route => route === 'media/uploadimg')).toHaveLength(1);
+    expect(calls.filter(route => route === 'material/add_material')).toHaveLength(1);
+    expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
+  });
+}, 40000);
+
 test('a fresh process recovers an identical recorded preview after receipt delivery fails', async () => {
   await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
     writePost(root);

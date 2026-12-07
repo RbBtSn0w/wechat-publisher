@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WeChatAPIClient } from './api-client';
+import { ArticleValidationError } from './article-validator';
 import { bindingHash, contentIdPattern, draftAccountScope, DraftBinding, DraftBindingError, DraftBindingStore } from './draft-binding-store';
 import { confirmedDraft, DraftOutcome, DraftStage, draftOutcome, validatedDraft } from './draft-receipt';
 import { executePreparedPost, PreparedPost, snapshotPreparedAssets } from './processor';
@@ -269,7 +270,7 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
     try { ({ post } = await executePreparedPost(prepared, new Uploader(client))); }
     catch (error) {
       if (!assetsPending) throw error;
-      if (error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError) {
+      if (error instanceof ArticleValidationError || error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError) {
         restoreBinding();
         throw error;
       }

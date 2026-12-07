@@ -7,6 +7,21 @@ import { runCli, withDraftEndpoint } from './helpers/receipt-cli';
 const fixtures = path.resolve(__dirname, '../docs/fixtures/publish-dir-result-v1/input');
 const args = ['publish-dir', 'drafts', '--all', '--checkpoint', 'checkpoint'];
 
+test('a checkpoint cannot be inside a selected draft reached through a symlink', async () => {
+  await withDraftEndpoint((_route, _body, res) => res.end('{"media_id":"unexpected-write"}'), async (root, calls) => {
+    const inputs = path.join(root, 'drafts');
+    const linked = path.join(root, 'outside');
+    fs.mkdirSync(inputs);
+    fs.cpSync(path.join(fixtures, 'draft-1'), linked, { recursive: true });
+    fs.symlinkSync(linked, path.join(inputs, 'linked-draft'), 'dir');
+    const result = await runCli(root, ['publish-dir', 'drafts', '--all', '--checkpoint', linked]);
+    expect(JSON.parse(result.stdout).diagnostics).toContainEqual(expect.objectContaining({ code: 'BATCH_CHECKPOINT_LOCATION' }));
+    expect(result.code).toBe(1);
+    expect(calls).toEqual([]);
+    expect(fs.readdirSync(linked).filter(name => name.endsWith('.json'))).toEqual(['draft.json']);
+  });
+}, 30000);
+
 test('a partial batch resumes after its confirmed draft without creating it again', async () => {
   const submitted: string[] = [];
   let child!: ChildProcess;
