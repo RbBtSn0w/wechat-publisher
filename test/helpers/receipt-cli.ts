@@ -10,6 +10,7 @@ export async function withDraftEndpoint(
   responder: (route: string, body: string, response: http.ServerResponse) => void,
   check: (root: string, calls: string[]) => Promise<void>,
   tokenResponse?: (response: http.ServerResponse) => void,
+  coverResponse?: (response: http.ServerResponse) => void,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-receipt-')));
   const calls: string[] = [];
@@ -21,6 +22,7 @@ export async function withDraftEndpoint(
     response.setHeader('Content-Type', 'application/json');
     if (route === 'token' && tokenResponse) tokenResponse(response);
     else if (route === 'token') response.end(JSON.stringify({ access_token: 'ephemeral-test-token', expires_in: 1800 }));
+    else if (route === 'material/add_material' && coverResponse) coverResponse(response);
     else if (route === 'material/add_material') response.end(JSON.stringify({ media_id: 'synthetic-cover' }));
     else responder(route, Buffer.concat(chunks).toString(), response);
   });

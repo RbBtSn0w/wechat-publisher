@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { WeChatAPIClient } from './api-client';
 import { bindingHash, contentIdPattern, draftAccountScope, DraftBinding, DraftBindingError, DraftBindingStore } from './draft-binding-store';
-import { confirmedDraft, DraftOutcome, DraftStage, draftOutcome, validatedDraft, writeNewFile } from './draft-receipt';
+import { confirmedDraft, DraftOutcome, DraftStage, draftOutcome, validatedDraft } from './draft-receipt';
 import { executePreparedPost, PreparedPost, snapshotPreparedAssets } from './processor';
 import { readPortableImage } from './media';
 import { replaceImagePaths } from './parser';
@@ -17,6 +17,7 @@ export interface DraftBindingOptions {
   bindDraft?: string;
   draftIndex?: string;
   expectedRevision?: string;
+  reconcile?: boolean;
   previewOutput?: string;
   dryRun?: boolean;
   force?: boolean;
@@ -29,13 +30,15 @@ export interface DraftBindingReceipt {
   index: number | null;
   version: string;
   confirmedVersion: string | null;
+  pendingVersion?: string;
+  pendingStage?: 'assets' | 'draft';
   state: 'unbound' | 'unverified' | 'current' | 'stale' | 'write_pending';
   preview?: { path: string; sha256: string };
 }
 
 export function usesBinding(options: DraftBindingOptions) {
   return [options.contentId, options.bindingDir, options.createDraft, options.bindDraft,
-    options.draftIndex, options.expectedRevision, options.previewOutput].some(value => value !== undefined);
+    options.draftIndex, options.expectedRevision, options.previewOutput, options.reconcile].some(value => value !== undefined);
 }
 
 function localVersion(sourceHash: string, prepared: PreparedPost) {
@@ -53,8 +56,7 @@ async function draftPreview(destination: string, prepared: PreparedPost) {
   const body = replaceImagePaths(prepared.htmlTemplate, replacements, { markdownInline: false });
   const html = standalonePreviewHtml(body);
   const output = path.resolve(destination);
-  writeNewFile(output, html);
-  return { path: output, sha256: createHash('sha256').update(html).digest('hex') };
+  return { html, artifact: { path: output, sha256: createHash('sha256').update(html).digest('hex') } };
 }
 
 function articleVersion(value: unknown) {
@@ -111,6 +113,43 @@ function assertSlotAvailable(entries: DraftBinding[], binding: DraftBinding) {
   }
 }
 
+function confirmBinding(binding: DraftBinding, slot: NonNullable<DraftBinding['slot']>, remoteVersion: string): DraftBinding {
+  return {
+    contentId: binding.contentId, scope: binding.scope, revision: randomUUID(), slot, remoteVersion,
+    confirmedVersion: binding.pendingVersion, pendingVersion: null,
+  };
+}
+
+async function reconcileBinding(client: WeChatAPIClient, binding: DraftBinding, version: string,
+  selected: NonNullable<DraftBinding['slot']> | undefined, entries: DraftBinding[]) {
+  if (binding.slot && selected && (binding.slot.mediaId !== selected.mediaId || binding.slot.index !== selected.index)) {
+    throw new DraftBindingError('BINDING_RECOVERY_SLOT_MISMATCH', 'Use the media ID and index already recorded for this attempt.', 'inspect_remote_draft');
+  }
+  if (binding.pendingVersion && binding.pendingVersion !== version) {
+    throw new DraftBindingError('BINDING_RECOVERY_VERSION_MISMATCH', 'Select the submitted Markdown, media and rendering settings before recovery.');
+  }
+  if (binding.pendingVersion && !binding.submittedVersion) {
+    throw new DraftBindingError('BINDING_RECOVERY_EVIDENCE_MISSING', 'This older attempt has no payload fingerprint. Inspect the Draft Box and explicitly adopt the verified article.', 'inspect_remote_draft');
+  }
+  const slot = binding.slot ?? selected;
+  if (!slot || (!binding.slot && slot.index !== 0)) {
+    throw new DraftBindingError('BINDING_RECOVERY_SLOT_REQUIRED', 'Select the exact created draft with --bind-draft and --draft-index 0.', 'inspect_remote_draft');
+  }
+  assertSlotAvailable(entries, { ...binding, slot });
+  const { observed, article } = await inspectSlot(client, slot, binding.pendingVersion ? undefined : binding.remoteVersion);
+  if (!binding.pendingVersion) {
+    const code = binding.confirmedVersion ? 'DRAFT_RECONFIRMED' : 'DRAFT_BOUND';
+    return { outcome: draftOutcome('validated', 'lookup', 'review_draft', code, 'The recorded draft slot still matches its last observation.') };
+  }
+  if (submittedArticleVersion(article, binding.compareDigest ?? true) !== binding.submittedVersion) {
+    throw new DraftBindingError('BINDING_RECOVERY_UNVERIFIED', 'The remote slot does not match the submitted article. Keep the write pending.', 'inspect_remote_draft');
+  }
+  return {
+    confirmed: confirmBinding(binding, slot, observed),
+    outcome: draftOutcome('validated', 'lookup', 'review_draft', 'DRAFT_RECOVERED', 'The recorded write was verified without another remote write.'),
+  };
+}
+
 export async function syncBoundDraft(options: DraftBindingOptions, prepared: PreparedPost, sourceHash: string,
   setStage: (stage: DraftStage) => void, setBinding: (receipt: DraftBindingReceipt) => void,
   confirmUpdates: (message: string) => Promise<boolean>): Promise<DraftOutcome> {
@@ -118,8 +157,9 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
   const index = options.draftIndex === undefined || !/^\d+$/.test(options.draftIndex) ? -1 : Number(options.draftIndex);
   if (!contentId || !contentIdPattern.test(contentId) || (options.bindDraft && (!Number.isSafeInteger(index) || index < 0))
     || (!options.bindDraft && options.draftIndex !== undefined) || (options.bindDraft && options.createDraft)
-    || (options.dryRun && (options.bindDraft || options.createDraft)) || (options.previewOutput !== undefined && !options.dryRun)) {
-    throw new DraftBindingError('INVALID_BINDING_OPTIONS', 'Supply a valid content ID. To bind an existing draft, supply its media ID and zero-based index. Use creation and dry run separately.');
+    || (options.dryRun && (options.bindDraft || options.createDraft || options.reconcile))
+    || (options.reconcile && (options.createDraft || options.force)) || (options.previewOutput !== undefined && !options.dryRun)) {
+    throw new DraftBindingError('INVALID_BINDING_OPTIONS', 'Supply a valid content ID and a zero-based index when selecting a draft. Use creation, recovery and dry run separately.');
   }
   if (!prepared.config.appId) throw new DraftBindingError('BINDING_ACCOUNT_REQUIRED', 'Configure the AppID belonging to the draft.', 'check_account');
   const version = localVersion(sourceHash, prepared);
@@ -130,6 +170,7 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
       contentId, version, revision: binding?.revision ?? null,
       mediaId: binding?.slot?.mediaId ?? null, index: binding?.slot?.index ?? null,
       confirmedVersion: binding?.confirmedVersion ?? null,
+      ...(binding?.pendingVersion && { pendingVersion: binding.pendingVersion, pendingStage: binding.pendingStage ?? 'draft' }),
       state: !binding ? 'unbound' : binding.pendingVersion ? 'write_pending' : !binding.confirmedVersion ? 'unverified'
         : binding.confirmedVersion === version ? 'current' : 'stale',
       ...(preview && { preview }),
@@ -146,7 +187,11 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
   if (options.dryRun) {
     const existing = find(store.read());
     if (options.previewOutput) {
-      try { project(existing, await draftPreview(options.previewOutput, prepared)); }
+      try {
+        const { artifact, html } = await draftPreview(options.previewOutput, prepared);
+        await store.rememberPreview(contentId, scope, version, artifact, html);
+        project(existing, artifact);
+      }
       catch {
         throw new DraftBindingError('BINDING_PREVIEW_FAILED', 'Check the prepared media and choose a new preview filename in a writable directory.');
       }
@@ -156,8 +201,11 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
   setStage('lookup');
   return store.exclusive(async (entries, save) => {
     const existing = find(entries);
-    if (existing?.pendingVersion && !options.bindDraft) {
-      throw new DraftBindingError('BINDING_WRITE_PENDING', 'Verify the earlier result in the Draft Box before explicitly rebinding the correct slot.', 'inspect_remote_draft');
+    if (existing?.pendingStage === 'assets') {
+      throw new DraftBindingError('BINDING_ASSET_WRITE_PENDING', 'Inspect the earlier media upload before continuing. It will not be retried automatically.', 'inspect_assets');
+    }
+    if (existing?.pendingVersion && !options.reconcile && (!options.bindDraft || existing.submittedVersion)) {
+      throw new DraftBindingError('BINDING_WRITE_PENDING', 'Use --reconcile to verify the earlier submission in the Draft Box.', 'inspect_remote_draft');
     }
     if (existing ? existing.revision !== expectedRevision : expectedRevision !== undefined) {
       throw new DraftBindingError('BINDING_REVISION_CONFLICT', 'Read the current binding with --dry-run and review the draft before retrying.');
@@ -165,10 +213,20 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
     if (existing && options.createDraft) {
       throw new DraftBindingError('BINDING_ALREADY_EXISTS', 'Sync the existing binding or explicitly select a replacement slot.');
     }
-    if (!existing && !options.bindDraft && !options.createDraft) {
+    if (!existing && (options.reconcile || (!options.bindDraft && !options.createDraft))) {
       throw new DraftBindingError('BINDING_NOT_FOUND', 'Choose --create-draft for a new draft, or --bind-draft and --draft-index for a known existing article.');
     }
-    const client = new WeChatAPIClient(prepared.config);
+    let onAssetDispatch: (() => void) | undefined;
+    const client = new WeChatAPIClient(prepared.config, () => onAssetDispatch?.());
+    if (options.reconcile && existing) {
+      const selected = options.bindDraft ? { mediaId: options.bindDraft, index } : undefined;
+      const { confirmed, outcome } = await reconcileBinding(client, existing, version, selected, entries);
+      if (confirmed) {
+        save(confirmed, contentId);
+        project(confirmed);
+      }
+      return outcome;
+    }
     if (options.bindDraft) {
       const slot = { mediaId: options.bindDraft, index };
       const { observed } = await inspectSlot(client, slot);
@@ -190,7 +248,34 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
       }
     }
     setStage('assets');
-    const { post } = await executePreparedPost(prepared, new Uploader(client));
+    let assetsPending = false;
+    const pendingBinding: DraftBinding = {
+      contentId, scope, revision: existing?.revision ?? randomUUID(),
+      slot: target ?? null, remoteVersion: existing?.remoteVersion ?? null,
+      confirmedVersion: existing?.confirmedVersion ?? null, pendingVersion: version,
+    };
+    const restoreBinding = () => {
+      save(existing ?? null, contentId);
+      project(existing);
+    };
+    onAssetDispatch = () => {
+      if (assetsPending) return;
+      const pending = { ...pendingBinding, pendingStage: 'assets' } as const;
+      save(pending, contentId);
+      project(pending);
+      assetsPending = true;
+    };
+    let post;
+    try { ({ post } = await executePreparedPost(prepared, new Uploader(client))); }
+    catch (error) {
+      if (!assetsPending) throw error;
+      if (error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError) {
+        restoreBinding();
+        throw error;
+      }
+      throw new UnknownWriteOutcomeError('Bound draft asset upload');
+    } finally { onAssetDispatch = undefined; }
+    if (assetsPending) restoreBinding();
     const article = {
       title: post.title, author: post.author, digest: post.digest, content: post.contentHtml,
       thumb_media_id: post.wechatThumbMediaId, article_type: post.articleType,
@@ -199,10 +284,9 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
     // Validate the remote anchor again immediately before the draft write.
     setStage('lookup');
     if (target) await inspectSlot(client, target, existing?.remoteVersion);
+    const compareDigest = article.digest.trim().length > 0;
     let pending: DraftBinding = {
-      contentId, scope, revision: existing?.revision ?? randomUUID(),
-      slot: target ?? null, remoteVersion: existing?.remoteVersion ?? null,
-      confirmedVersion: existing?.confirmedVersion ?? null, pendingVersion: version,
+      ...pendingBinding, pendingStage: 'draft', compareDigest, submittedVersion: submittedArticleVersion(article, compareDigest),
     };
     let dispatched = false;
     const recordDispatch = () => {
@@ -228,19 +312,17 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
         project(pending);
       }
       const { observed, article: readBack } = await inspectSlot(client, slot);
-      const compareDigest = article.digest.trim().length > 0;
-      if (submittedArticleVersion(readBack, compareDigest) !== submittedArticleVersion(article, compareDigest)) {
+      if (submittedArticleVersion(readBack, compareDigest) !== pending.submittedVersion) {
         throw new Error('The confirmed slot did not return the submitted article.');
       }
-      const confirmed = { ...pending, revision: randomUUID(), pendingVersion: null, confirmedVersion: version, remoteVersion: observed };
+      const confirmed = confirmBinding(pending, slot, observed);
       save(confirmed, contentId);
       project(confirmed);
       return confirmedDraft(slot.mediaId, slot.index, Boolean(target));
     } catch (error) {
       if (!dispatched) throw error;
       if (!writeConfirmed && (error instanceof WeChatRejectedError || error instanceof WeChatHttpRejectedError)) {
-        save(existing ?? null, contentId);
-        project(existing);
+        restoreBinding();
         throw error;
       }
       throw new UnknownWriteOutcomeError('Bound draft write');

@@ -114,6 +114,7 @@ program
   .option('--bind-draft <media-id>', 'Adopt an explicitly selected draft without a remote write')
   .option('--draft-index <index>', 'Zero-based index of the article to adopt')
   .option('--expected-revision <revision>', 'Require this revision before writing or replacing a binding')
+  .option('--reconcile', 'Verify a recorded draft result with read-only WeChat requests')
   .option('--preview-output <path>', 'Save a versioned local HTML preview with --dry-run')
   .option('--json', 'Return a versioned draft receipt on stdout')
   .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
@@ -163,6 +164,10 @@ program
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
   .option('--json', 'Return one versioned receipt with ordered directory outcomes')
   .option('--receipt <path>', 'Also save the JSON receipt to a new file (implies --json)')
+  .option('--checkpoint <dir>', 'Persist batch progress outside the draft input directory')
+  .option('--resume', 'Continue the original batch checkpoint without replaying confirmed writes')
+  .option('--reconcile-item <dir>', 'Verify one uncertain item relative to the original batch directory')
+  .option('--media-id <id>', 'Exact draft media ID for read-only batch reconciliation')
   .action(async (dir, options) => {
     await runCommand(() => publishDirCommand(dir, options));
   });

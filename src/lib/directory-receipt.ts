@@ -34,8 +34,9 @@ export function directoryReceipt(run: DirectoryRun, dryRun: boolean) {
   let nextAction = dryRun ? 'request_write' : 'review_drafts';
   if (failed || run.diagnostics.length) {
     const interrupted = run.diagnostics.some(issue => issue.code === 'BATCH_INTERRUPTED');
+    const remaining = run.diagnostics.some(issue => issue.code === 'BATCH_REMAINING');
     status = completed ? 'partial' : failed?.status === 'uncertain' ? 'uncertain' : interrupted ? 'interrupted' : 'failed';
-    nextAction = failed?.nextAction ?? (interrupted ? 'review_batch' : 'correct_input');
+    nextAction = failed?.nextAction ?? (interrupted || remaining ? 'review_batch' : 'correct_input');
   }
   return { schemaVersion: 1, status, account: run.account, items: run.items, diagnostics: run.diagnostics, nextAction };
 }

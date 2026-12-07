@@ -81,6 +81,8 @@
         "index": { "type": ["integer", "null"], "minimum": 0 },
         "version": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "confirmedVersion": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "pendingVersion": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "pendingStage": { "enum": ["assets", "draft"] },
         "state": { "enum": ["unbound", "unverified", "current", "stale", "write_pending"] },
         "preview": {
           "type": "object",
