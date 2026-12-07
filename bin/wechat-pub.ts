@@ -12,6 +12,7 @@ import { latestCommand } from '../src/commands/latest';
 import { publishDirCommand } from '../src/commands/publish-dir';
 import { exportCommand, exportResult } from '../src/commands/export';
 import { updateCommand } from '../src/commands/update';
+import { linkArticleCommand } from '../src/commands/link-article';
 import { formatErrorWithHints } from '../src/lib/error-hints';
 
 async function runCommand(action: () => Promise<void>): Promise<void> {
@@ -170,6 +171,20 @@ program
   .option('--media-id <id>', 'Exact draft media ID for read-only batch reconciliation')
   .action(async (dir, options) => {
     await runCommand(() => publishDirCommand(dir, options));
+  });
+
+program
+  .command('link-article <brief-path>')
+  .description('Record an explicitly verified public article for a known content task (local only)')
+  .option('--account-id <id>', 'Public AppID of the publishing account')
+  .option('--article-url <url>', 'Full public WeChat article URL with __biz, mid, idx and sn')
+  .option('--confirm', 'Confirm you checked the live article, account and manuscript version')
+  .option('--draft-receipt <path>', 'Confirmed stable draft binding receipt for the same source version')
+  .option('--association-dir <path>', 'Persistent directory for article associations')
+  .option('--expected-revision <revision>', 'Current association revision required for a correction')
+  .option('--analysis-destination <url>', 'Optional HTTPS destination to continue analysis')
+  .action(async (briefPath, options) => {
+    await linkArticleCommand(briefPath, options);
   });
 
 program

@@ -59,3 +59,7 @@ python test/validate-handoff-schemas.py
 ```
 
 For offline schema validation, use files from the same checkout. Register both bundled dependencies, [the brief schema](handoff-brief-v1.schema.json) and [the export receipt schema](export-result-v1.schema.json), under their URIs resolved relative to the result schema's `$id`. The test registers both locally. Both checks use synthetic data. Testing the production Agent in its original conversation on a clean Mac is a separate human acceptance step.
+
+## Associate an article after publication
+
+After the creator verifies a public article, use [the public article association](article-association.md) to preserve its task, content ID, publishing account and source version. The result keeps the formal article identity separate from any draft slot and carries an optional analysis destination. The analysis application checks data availability.
