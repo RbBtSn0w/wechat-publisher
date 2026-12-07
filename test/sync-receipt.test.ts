@@ -32,8 +32,11 @@ test.each(['created', 'updated', 'cancelled', 'rejected', 'uncertain', 'prefligh
       const human = await runCli(root, args, input);
       const humanCalls = calls.splice(0);
       // Cold caches in both runs make asset uploads comparable as well.
-      fs.rmSync(path.join(root, 'wechat-publisher'), { force: true, recursive: true });
+      expect(fs.existsSync(path.join(root, 'wechat-publisher'))).toBe(false);
+      fs.rmSync(path.join(root, '.xdg-cache'), { force: true, recursive: true });
+      fs.rmSync(path.join(root, '.xdg-state'), { force: true, recursive: true });
       const result = await runCli(root, [...args, '--json'], input);
+      expect(fs.existsSync(path.join(root, 'wechat-publisher'))).toBe(false);
       expect(result.stderr + result.stdout).not.toMatch(/ephemeral-test-(secret|token)/);
       const item = JSON.parse(result.stdout);
       expect(item).toMatchObject({ schemaVersion: 1, status: outcome, account: 'synthetic-account',
