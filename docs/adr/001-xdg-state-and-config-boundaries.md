@@ -21,17 +21,18 @@ This coupled tool-owned runtime state to caller repositories and created several
 Runtime directories are moved strictly outside caller repositories into XDG Base Directory locations (with explicit environment variable overrides for tests, CI, and isolated profiles):
 
 - **Cache directory (`getCacheDir()`)** — disposable, recomputable artifacts and debug output:
-  1. `WECHAT_PUBLISHER_CACHE_DIR` (used verbatim if non-empty)
-  2. `$XDG_CACHE_HOME/wechat-publisher` (if `XDG_CACHE_HOME` is non-empty)
+  1. `WECHAT_PUBLISHER_CACHE_DIR` (used verbatim via `path.resolve` if non-empty)
+  2. `$XDG_CACHE_HOME/wechat-publisher` (if `XDG_CACHE_HOME` is non-empty and an absolute path; relative values are ignored per the XDG Base Directory Specification)
   3. `path.join(os.homedir(), '.cache', 'wechat-publisher')` (default)
   - Holds `mermaid-cache/`, `formula-cache/`, `remote-image-cache/`, and `debug/`.
   - `getTempDir()` delegates directly to `getCacheDir()`.
 
 - **State directory (`getStateDir()`)** — durable per-user tool state preserved across invocations:
-  1. `WECHAT_PUBLISHER_STATE_DIR` (used verbatim if non-empty)
-  2. `$XDG_STATE_HOME/wechat-publisher` (if `XDG_STATE_HOME` is non-empty)
+  1. `WECHAT_PUBLISHER_STATE_DIR` (used verbatim via `path.resolve` if non-empty)
+  2. `$XDG_STATE_HOME/wechat-publisher` (if `XDG_STATE_HOME` is non-empty and an absolute path; relative values are ignored per the XDG Base Directory Specification)
   3. `path.join(os.homedir(), '.local', 'state', 'wechat-publisher')` (default)
-  - Holds `TEMP_PATHS.base` (backing `ResourceCache`'s `resource-cache-v2/`), `TEMP_PATHS.cacheFile` (`wechat-cache.json`), alongside `draft-bindings/` (`DraftBindingStore`).
+  - Holds `TEMP_PATHS.base` (backing `ResourceCache`'s `resource-cache-v2/`) and `TEMP_PATHS.cacheFile` (`wechat-cache.json`).
+  - `DraftBindingStore` (`src/lib/draft-binding-store.ts`) uses `$XDG_STATE_HOME/wechat-publisher/draft-bindings` (or `~/.local/state/wechat-publisher/draft-bindings`) by default unless `--binding-dir` is explicitly supplied; setting `WECHAT_PUBLISHER_STATE_DIR` alone relocates `TEMP_PATHS.base` and `TEMP_PATHS.cacheFile` without moving `DraftBindingStore`.
   - Both `ResourceCache` and `DraftBindingStore` namespace entries by a SHA-256 hash of `(appId, canonicalBaseUrl)` so multiple WeChat accounts or endpoints never collide.
 
 - **Lazy creation and POSIX permissions**:
@@ -57,7 +58,7 @@ Artifacts belong to distinct ownership layers:
 | Downstream drafts | `wechat-drafts/{articles,cards,ops}` | Caller repo (workspace/workflow) | Caller repository |
 | Caller local previews | `.cache/wechat-previews/` | Caller repo (gitignored) | Caller repository |
 | Tool ephemeral caches | `mermaid-cache/`, `formula-cache/`, `remote-image-cache/`, `debug/` | `wechat-publisher` | `getCacheDir()` (`$XDG_CACHE_HOME/wechat-publisher`) |
-| Tool durable state | `resource-cache-v2/`, `wechat-cache.json`, `draft-bindings/` | `wechat-publisher` | `getStateDir()` (`$XDG_STATE_HOME/wechat-publisher`) |
+| Tool durable state | `resource-cache-v2/`, `wechat-cache.json`, `draft-bindings/` | `wechat-publisher` | `getStateDir()` (`WECHAT_PUBLISHER_STATE_DIR` or `$XDG_STATE_HOME/wechat-publisher`) for caches; `$XDG_STATE_HOME/wechat-publisher/draft-bindings` (or `--binding-dir`) for `DraftBindingStore` |
 
 ## Consequences
 

@@ -149,4 +149,39 @@ describe('XDG cache and state paths', () => {
     expect(fs.existsSync(path.join(callerRepo, 'wechat-publisher'))).toBe(false);
     expect(fs.existsSync(path.join(callerRepo, '.temp'))).toBe(false);
   });
+
+  test('ignores relative XDG_CACHE_HOME and XDG_STATE_HOME while keeping explicit overrides', async () => {
+    const sandbox = makeTempRoot();
+    const fakeHome = path.join(sandbox, 'home');
+    const callerRepo = path.join(sandbox, 'caller-blog');
+    fs.mkdirSync(fakeHome, { recursive: true });
+    fs.mkdirSync(callerRepo, { recursive: true });
+    vi.stubEnv('HOME', fakeHome);
+    vi.spyOn(os, 'homedir').mockReturnValue(fakeHome);
+    vi.spyOn(process, 'cwd').mockReturnValue(callerRepo);
+    vi.stubEnv('XDG_CACHE_HOME', '.cache');
+    vi.stubEnv('XDG_STATE_HOME', '.state');
+
+    const { getCacheDir, getStateDir } = await loadRealConstants();
+
+    const expectedDefaultCache = path.join(fakeHome, '.cache', 'wechat-publisher');
+    const expectedDefaultState = path.join(fakeHome, '.local', 'state', 'wechat-publisher');
+
+    expect(getCacheDir()).toBe(expectedDefaultCache);
+    expect(getStateDir()).toBe(expectedDefaultState);
+    expect(fs.existsSync(expectedDefaultCache)).toBe(true);
+    expect(fs.existsSync(expectedDefaultState)).toBe(true);
+    expect(fs.existsSync(path.join(callerRepo, '.cache'))).toBe(false);
+    expect(fs.existsSync(path.join(callerRepo, '.state'))).toBe(false);
+
+    const explicitCache = path.join(sandbox, 'explicit-cache');
+    const explicitState = path.join(sandbox, 'explicit-state');
+    vi.stubEnv('WECHAT_PUBLISHER_CACHE_DIR', explicitCache);
+    vi.stubEnv('WECHAT_PUBLISHER_STATE_DIR', explicitState);
+
+    expect(getCacheDir()).toBe(explicitCache);
+    expect(getStateDir()).toBe(explicitState);
+    expect(fs.existsSync(explicitCache)).toBe(true);
+    expect(fs.existsSync(explicitState)).toBe(true);
+  });
 });

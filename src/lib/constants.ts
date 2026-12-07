@@ -18,7 +18,7 @@ function resolveXdgDir(overrideEnv: string, xdgEnv: string, defaultSegments: str
     return path.resolve(override);
   }
   const xdgBase = process.env[xdgEnv]?.trim();
-  if (xdgBase) {
+  if (xdgBase && path.isAbsolute(xdgBase)) {
     return path.resolve(xdgBase, 'wechat-publisher');
   }
   return path.join(os.homedir(), ...defaultSegments, 'wechat-publisher');
