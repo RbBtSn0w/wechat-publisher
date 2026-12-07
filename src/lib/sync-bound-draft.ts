@@ -92,6 +92,23 @@ function submittedArticleVersion(article: Record<string, unknown>, compareDigest
   ]);
 }
 
+function matchesSubmittedArticleVersion(
+  article: Record<string, unknown>,
+  binding: Pick<DraftBinding, 'compareDigest' | 'submittedVersion'>,
+): boolean {
+  const compareDigest = binding.compareDigest ?? true;
+  if (submittedArticleVersion(article, compareDigest) === binding.submittedVersion) return true;
+  if (typeof article.content !== 'string') return false;
+
+  // WeChat can serialize apostrophes in the generated wrapper’s double-quoted
+  // font-family attribute as entities. Keep the stored hash and compare the
+  // full payload again with just that equivalent spelling restored.
+  const content = article.content.replace(/^(<div style="font-family:(?:&#39;|[^";])*;)/, fonts =>
+    fonts.replaceAll('&#39;', "'"));
+  return content !== article.content
+    && submittedArticleVersion({ ...article, content }, compareDigest) === binding.submittedVersion;
+}
+
 async function inspectSlot(client: WeChatAPIClient, slot: NonNullable<DraftBinding['slot']>, expected?: string | null) {
   const drafts = (await client.getAllDrafts()).filter(draft => draft?.media_id === slot.mediaId);
   const articles: unknown = drafts[0]?.content?.news_item;
@@ -142,7 +159,7 @@ async function reconcileBinding(client: WeChatAPIClient, binding: DraftBinding, 
     const code = binding.confirmedVersion ? 'DRAFT_RECONFIRMED' : 'DRAFT_BOUND';
     return { outcome: draftOutcome('validated', 'lookup', 'review_draft', code, 'The recorded draft slot still matches its last observation.') };
   }
-  if (submittedArticleVersion(article, binding.compareDigest ?? true) !== binding.submittedVersion) {
+  if (!matchesSubmittedArticleVersion(article, binding)) {
     throw new DraftBindingError('BINDING_RECOVERY_UNVERIFIED', 'The remote slot does not match the submitted article. Keep the write pending.', 'inspect_remote_draft');
   }
   return {
@@ -313,7 +330,7 @@ export async function syncBoundDraft(options: DraftBindingOptions, prepared: Pre
         project(pending);
       }
       const { observed, article: readBack } = await inspectSlot(client, slot);
-      if (submittedArticleVersion(readBack, compareDigest) !== pending.submittedVersion) {
+      if (!matchesSubmittedArticleVersion(readBack, pending)) {
         throw new Error('The confirmed slot did not return the submitted article.');
       }
       const confirmed = confirmBinding(pending, slot, observed);
