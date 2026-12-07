@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { confirmedDraft, draftFailure, draftOutcome, DraftSource, DraftStage, ReceiptDiagnostic, validatedDraft } from '../lib/draft-receipt';
 import { DraftBindingError } from '../lib/draft-binding-store';
 import { DraftBindingOptions, DraftBindingReceipt, syncBoundDraft, usesBinding } from '../lib/sync-bound-draft';
+import { ArticleValidationError } from '../lib/article-validator';
 
 interface SyncOptions extends DraftBindingOptions { config?: string }
 
@@ -39,9 +40,14 @@ export async function syncResult(postPath: string, options: SyncOptions) {
   let outcome;
   try { outcome = await runSync(postPath, options, report); }
   catch (error) {
-    outcome = error instanceof DraftBindingError
-      ? draftOutcome(report.stage === 'preflight' ? 'preflight_failed' : 'failed', report.stage, error.nextAction, error.code, error.message)
-      : draftFailure(report.stage, error);
+    if (error instanceof DraftBindingError) {
+      outcome = draftOutcome(report.stage === 'preflight' ? 'preflight_failed' : 'failed', report.stage, error.nextAction, error.code, error.message);
+    } else if (error instanceof ArticleValidationError && report.binding && report.stage === 'assets') {
+      outcome = draftOutcome('failed', 'assets', 'correct_input', 'ARTICLE_VALIDATION_FAILED', 'Correct the final article before retrying.');
+      outcome.diagnostics.push(...error.diagnostics.map(({ severity, code, message }) => ({ severity, code, message })));
+    } else {
+      outcome = draftFailure(report.stage, error);
+    }
   }
   return {
     schemaVersion: 1, account: report.account, source: report.source, ...outcome,

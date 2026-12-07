@@ -28,3 +28,24 @@ In machine mode, SIGINT and SIGTERM stop new writes. The CLI waits for an alread
 The optional receipt path must be new. Choose a location outside the batch or below its discovery depth for a JSON receipt. The CLI refuses a new JSON that would make the root or a direct child enter or leave the next batch. This includes immediate children reached through directory symlinks. If the file or stdout fails, the [single-draft delivery rules](sync-result.md) preserve the outcomes. Saving the receipt never replays the batch.
 
 The [synthetic input and results](fixtures/publish-dir-result-v1/) cover a single directory, full batch, dry run, local preflight failure, explicit rejection, unknown write, interruption and output failure. The test endpoint runs on loopback.
+
+## Resume a directory batch
+
+```sh
+wechat-pub publish-dir ./drafts --all --checkpoint ./draft-run
+wechat-pub publish-dir ./drafts --all --checkpoint ./draft-run --resume
+```
+
+Keep the checkpoint outside the draft inputs. Before resuming, the CLI checks the original account and endpoint, directory order, JSON and media bytes, and preflight options. Confirmed drafts are retained and skipped. A pending write stops resumption for inspection. A killed process can leave an empty `.lock` directory. Confirm that no process is using the checkpoint before removing this lock.
+
+If the inputs fail validation or the checkpoint cannot be verified, the receipt reports the failure with an empty `items` array. The original checkpoint remains available for inspection. On macOS and Linux, the CLI syncs the checkpoint file and directory before dispatch. Windows retains atomic checkpoint replacement, with no equivalent directory sync through Node.
+
+If WeChat acknowledged the preceding asset uploads but the resolved content fails local validation, the checkpoint records `failed` with `correct_input`. Keep that checkpoint as evidence, correct the affected input, and start a new checkpoint with only the drafts that have not been created.
+
+For an uncertain draft, inspect the Draft Box and choose an exact media ID. Verification reads the selected draft and compares the ordered articles with the recorded submission. It performs no remote writes. When it confirms the match, resume to proceed with any remaining directories.
+
+```sh
+wechat-pub publish-dir ./drafts --all --checkpoint ./draft-run --reconcile-item draft-2 --media-id EXACT_MEDIA_ID
+```
+
+If the account, index order, or payload does not match, the item stays pending. An uncertain media upload requires separate inspection before further writes. A verified item appears as `created` in the receipt. The overall batch can still be `partial` with exit code 1 when other items remain.

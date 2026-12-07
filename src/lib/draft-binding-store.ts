@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AppConfig } from '../types';
-import { DraftOutcome } from './draft-receipt';
+import { DraftOutcome, writeNewFile } from './draft-receipt';
 import { responseObject } from './write-outcome';
+import { replaceStateFile, withStateLock } from './local-state';
 
 export const contentIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -27,6 +28,9 @@ export interface DraftBinding {
   remoteVersion: string | null;
   confirmedVersion: string | null;
   pendingVersion: string | null;
+  pendingStage?: 'assets' | 'draft';
+  submittedVersion?: string;
+  compareDigest?: boolean;
 }
 
 export class DraftBindingError extends Error {
@@ -43,6 +47,11 @@ function isBinding(value: unknown): value is DraftBinding {
   for (const field of ['remoteVersion', 'confirmedVersion', 'pendingVersion']) {
     if (entry[field] !== null && (typeof entry[field] !== 'string' || !hashPattern.test(entry[field] as string))) return false;
   }
+  if (entry.pendingStage !== undefined && (entry.pendingVersion === null
+    || (entry.pendingStage !== 'assets' && entry.pendingStage !== 'draft'))) return false;
+  if (entry.submittedVersion !== undefined && (entry.pendingStage !== 'draft'
+    || typeof entry.submittedVersion !== 'string' || !hashPattern.test(entry.submittedVersion))) return false;
+  if (entry.compareDigest !== undefined && (!entry.submittedVersion || typeof entry.compareDigest !== 'boolean')) return false;
   if (entry.slot === null) return entry.pendingVersion !== null && entry.remoteVersion === null && entry.confirmedVersion === null;
   const slot = responseObject(entry.slot);
   return Boolean(slot && typeof slot.mediaId === 'string' && slot.mediaId.trim()
@@ -78,37 +87,53 @@ export class DraftBindingStore {
   }
 
   async exclusive<T>(perform: (entries: DraftBinding[], save: (entry: DraftBinding | null, contentId: string) => void) => Promise<T>): Promise<T> {
-    const lock = path.join(this.directory, '.lock');
-    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    try { fs.mkdirSync(lock, { mode: 0o700 }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new DraftBindingError('BINDING_STORE_BUSY', 'Wait for the other sync process or inspect the interrupted session.');
-      }
-      throw error;
-    }
-    try {
+    return withStateLock(this.directory, () => new DraftBindingError(
+      'BINDING_STORE_BUSY', 'Wait for the other sync process or inspect the interrupted session.'), async () => {
       let entries = this.read();
       return await perform(entries, (entry, contentId) => {
         const next = entries.filter(item => item.contentId !== contentId);
         if (entry) next.push(entry);
-        this.write(next);
+        replaceStateFile(this.file, { schemaVersion: 1, entries: next });
         entries = next;
       });
-    } finally {
-      fs.rmdirSync(lock);
-    }
+    });
   }
 
-  private write(entries: DraftBinding[]) {
-    const temporary = path.join(this.directory, '.bindings-' + randomUUID());
-    try {
-      fs.writeFileSync(temporary, JSON.stringify({ schemaVersion: 1, entries }) + '\n',
-        { flag: 'wx', mode: 0o600, flush: true });
-      fs.renameSync(temporary, this.file);
-    } catch (error) {
-      if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
-      throw error;
-    }
+  async rememberPreview(contentId: string, scope: string, version: string,
+    artifact: { path: string; sha256: string }, html: string) {
+    await withStateLock(this.directory, () => new DraftBindingError(
+      'BINDING_STORE_BUSY', 'Wait for the other sync process or inspect the interrupted session.'), async () => {
+      const record = { schemaVersion: 1, contentId, scope, version, artifact };
+      const file = path.join(this.directory, 'preview-' + bindingHash([contentId, artifact.path]) + '.json');
+      let previous;
+      try { previous = JSON.parse(fs.readFileSync(file, 'utf8')); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      if (!previous) {
+        if (previewOutputExists(artifact.path)) throw new Error('Preview path already exists.');
+        replaceStateFile(file, record);
+      } else if (bindingHash(previous) !== bindingHash(record)) {
+        throw new Error('Preview destination belongs to a different version.');
+      }
+      if (previewOutputExists(artifact.path)) {
+        const descriptor = fs.openSync(artifact.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        try {
+          const stat = fs.fstatSync(descriptor);
+          if (!stat.isFile() || stat.size !== Buffer.byteLength(html)
+            || createHash('sha256').update(fs.readFileSync(descriptor)).digest('hex') !== artifact.sha256) {
+            throw new Error('The recorded preview was changed.');
+          }
+          return;
+        } finally { fs.closeSync(descriptor); }
+      }
+      writeNewFile(artifact.path, html);
+    });
+  }
+}
+
+function previewOutputExists(file: string) {
+  try { fs.lstatSync(file); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
   }
 }
