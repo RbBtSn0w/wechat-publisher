@@ -42,6 +42,10 @@ export const DEFAULT_SYNC_LIMITS: SyncLimits = {
 export interface AppConfig {
   appId: string;
   appSecret: string;
+  credentialSource?: {
+    appId?: string;
+    appSecret?: string;
+  };
   baseUrl?: string;
   siteUrl?: string;
   postsDir: string;
