@@ -69,6 +69,38 @@ test('unknown creation persists across processes and refuses a second write', as
   });
 }, 40000);
 
+test('read-only recovery accepts escaped theme fonts but rejects changed draft content', async () => {
+  let submitted: { content: string } | undefined;
+  let contentChanged = true;
+  await withDraftEndpoint((route, body, res) => {
+    if (route === 'draft/add') {
+      submitted = JSON.parse(body).articles[0];
+      res.end('{"media_id":"escaped-draft"}');
+    } else if (route === 'draft/batchget' && submitted) {
+      const escaped = submitted.content.replace(/^(<div style="font-family:[^";]*;)/, fonts =>
+        fonts.replaceAll("'", '&#39;'));
+      const content = contentChanged ? escaped.replace('Synthetic field notes.', 'Different text.') : escaped;
+      res.end(JSON.stringify({ item: [{ media_id: 'escaped-draft', content: { news_item: [{ ...submitted, content }] } }] }));
+    } else res.writeHead(404).end();
+  }, async (root, calls) => {
+    fs.appendFileSync(path.join(root, 'wechat.config.yml'), '\nstyle: apple\n');
+    writePost(root, 'article.md', 'Original');
+    const pending = await sync(root, 'article.md', 'story', '--create-draft');
+    expect(submitted?.content).toMatch(/^<div style="font-family:[^";]*'/);
+    expect(pending.receipt.binding).toMatchObject({ state: 'write_pending', mediaId: 'escaped-draft', index: 0 });
+    const args = ['--expected-revision', pending.receipt.binding.revision, '--reconcile'];
+    const changed = await sync(root, 'article.md', 'story', ...args);
+    expect(changed.receipt.diagnostics[0].code).toBe('BINDING_RECOVERY_UNVERIFIED');
+
+    contentChanged = false;
+    const recovered = await sync(root, 'article.md', 'story', ...args);
+    expect(recovered.receipt.diagnostics[0].code).toBe('DRAFT_RECOVERED');
+    expect(recovered.receipt.binding).toMatchObject({ state: 'current', mediaId: 'escaped-draft', index: 0 });
+    expect(calls.filter(route => route === 'draft/add')).toHaveLength(1);
+    expect(calls).not.toContain('draft/update');
+  });
+}, 45000);
+
 test('preview receipts detect cover and rendering changes and remain local', async () => {
   await withDraftEndpoint((_route, _body, res) => res.writeHead(404).end(), async (root, calls) => {
     writePost(root, 'article.md', 'Original');
