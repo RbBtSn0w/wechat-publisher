@@ -47,14 +47,23 @@ const validHash = (value: unknown): value is string => typeof value === 'string'
 
 function fail(code: string, message: string): never { throw new ArticleAssociationError(code, message); }
 
-function readObject(file: string) {
+function readJSON(file: string, limit?: number) {
+  if (!fs.lstatSync(file).isFile()) throw new Error('Invalid file');
+  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
-    const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('Invalid file');
-    const value = responseObject(JSON.parse(fs.readFileSync(file, 'utf8')));
+    const stat = fs.fstatSync(descriptor);
+    if (!stat.isFile() || (limit !== undefined && stat.size > limit)) throw new Error('Invalid file');
+    const bytes = fs.readFileSync(descriptor);
+    if (limit !== undefined && bytes.length > limit) throw new Error('Invalid file');
+    const value = responseObject(JSON.parse(bytes.toString('utf8')));
     if (!value) throw new Error('Invalid object');
     return value;
-  } catch { return fail('ARTICLE_INPUT_INVALID', 'Choose a readable JSON object smaller than 1 MiB.'); }
+  } finally { fs.closeSync(descriptor); }
+}
+
+function readInputObject(file: string) {
+  try { return readJSON(file, 1024 * 1024); }
+  catch { return fail('ARTICLE_INPUT_INVALID', 'Choose a readable JSON object no larger than 1 MiB.'); }
 }
 
 export function publicArticle(url: string | undefined): ArticleAssociation['article'] {
@@ -97,7 +106,7 @@ function analysisDestination(value: string | undefined): string | null {
 
 function draftReference(file: string | undefined, contentId: string, account: string, source: SourceVersion): DraftReference | null {
   if (file === undefined) return null;
-  const receipt = readObject(file);
+  const receipt = readInputObject(file);
   const binding = responseObject(receipt.binding);
   const draftSource = responseObject(receipt.source);
   if (receipt.schemaVersion !== 1 || receipt.account !== account || draftSource?.sha256 !== source.sha256
@@ -133,6 +142,21 @@ function validAssociation(value: unknown): value is ArticleAssociation {
     && typeof draft.index === 'number' && Number.isSafeInteger(draft.index) && draft.index >= 0 && validHash(draft.bindingVersion));
 }
 
+function readAssociationStore(file: string): { entries: ArticleAssociation[]; history: ArticleAssociation[] } {
+  let stored: Record<string, unknown>;
+  try { stored = readJSON(file); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], history: [] };
+    return fail('ARTICLE_STORE_INVALID', 'Preserve the association file and inspect its format before continuing.');
+  }
+  if (stored.schemaVersion !== 1 || !Array.isArray(stored.entries) || !stored.entries.every(validAssociation)
+    || !Array.isArray(stored.history) || !stored.history.every(validAssociation)
+    || new Set(stored.entries.map(item => JSON.stringify([item.account, item.contentId]))).size !== stored.entries.length) {
+    return fail('ARTICLE_STORE_INVALID', 'Preserve the association file and inspect its format before continuing.');
+  }
+  return { entries: stored.entries, history: stored.history };
+}
+
 function sameArticle(left: ArticleAssociation, right: ArticleAssociation) {
   return left.account === right.account && JSON.stringify(left.article.identity) === JSON.stringify(right.article.identity);
 }
@@ -143,7 +167,7 @@ function sameAssociation(left: ArticleAssociation, right: ArticleAssociation) {
 
 export async function linkArticle(briefPath: string, options: ArticleAssociationOptions): Promise<ArticleAssociation> {
   if (!options.confirm) fail('ARTICLE_CONFIRMATION_REQUIRED', 'Review the live article, publishing account and manuscript version, then use --confirm to record your confirmation.');
-  const brief = readObject(briefPath);
+  const brief = readInputObject(briefPath);
   const manuscript = responseObject(brief.manuscript);
   if (brief.schemaVersion !== 1 || !validId(brief.taskId) || !validId(brief.contentId)
     || typeof brief.goal !== 'string' || !brief.goal.trim() || (typeof brief.completion !== 'string' || !['draft', 'preview', 'export'].includes(brief.completion))
@@ -173,16 +197,7 @@ export async function linkArticle(briefPath: string, options: ArticleAssociation
   if (options.associationDir !== undefined && !options.associationDir.trim()) fail('ARTICLE_INPUT_INVALID', 'Choose a nonempty association directory.');
   return withStateLock(directory, () => new ArticleAssociationError('ARTICLE_STORE_BUSY', 'Wait for the other association operation to finish.'), async () => {
     const file = path.join(directory, 'articles.json');
-    let data: { entries: ArticleAssociation[]; history: ArticleAssociation[] } = { entries: [], history: [] };
-    if (fs.existsSync(file)) {
-      const stored = readObject(file);
-      if (stored.schemaVersion !== 1 || !Array.isArray(stored.entries) || !stored.entries.every(validAssociation)
-        || !Array.isArray(stored.history) || !stored.history.every(validAssociation)
-        || new Set(stored.entries.map(item => JSON.stringify([item.account, item.contentId]))).size !== stored.entries.length) {
-        fail('ARTICLE_STORE_INVALID', 'Preserve the association file and inspect its format before continuing.');
-      }
-      data = { entries: stored.entries, history: stored.history };
-    }
+    const data = readAssociationStore(file);
     const current = data.entries.find(item => item.contentId === candidate.contentId && item.account === candidate.account);
     if (current && sameAssociation(current, candidate)) return current;
     if (data.entries.some(item => sameArticle(item, candidate) && item.contentId !== candidate.contentId)) {

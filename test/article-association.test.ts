@@ -124,6 +124,33 @@ test('a confirmed draft receipt supplies a separate zero-based draft reference',
   } finally { s.cleanup(); }
 });
 
+test('a growing association history can pass the public JSON input limit', async () => {
+  const s = setup();
+  try {
+    const first = await linkArticle(s.briefPath, s.options);
+    const ledger = path.join(s.options.associationDir, 'articles.json');
+    const history = Array.from({ length: 1800 }, (_, index) => ({
+      ...first,
+      revision: '00000000-0000-4000-8000-' + String(index).padStart(12, '0'),
+      analysis: { destination: 'https://analysis.example/articles/' + 'a'.repeat(100), dataStatus: 'unknown' },
+      nextAction: 'open_analysis_destination',
+    }));
+    fs.writeFileSync(ledger, JSON.stringify({ schemaVersion: 1, entries: [first], history }));
+    expect(fs.statSync(ledger).size).toBeGreaterThan(1024 * 1024);
+    expect(await linkArticle(s.briefPath, s.options)).toEqual(first);
+    const corrected = await linkArticle(s.briefPath, { ...s.options,
+      articleUrl: articleUrl.replace('idx=2', 'idx=1'), expectedRevision: first.revision });
+    expect(corrected.article.identity.index).toBe(1);
+    const updated = JSON.parse(fs.readFileSync(ledger, 'utf8'));
+    expect(updated.entries).toEqual([corrected]);
+    expect(updated.history.at(-1)).toEqual(first);
+    expect(updated.history).toHaveLength(history.length + 1);
+    fs.writeFileSync(s.briefPath, JSON.stringify({ ...s.brief, goal: 'a'.repeat(1024 * 1024) }));
+    await expect(linkArticle(s.briefPath, s.options)).rejects.toMatchObject({ code: 'ARTICLE_INPUT_INVALID' });
+    expect(JSON.parse(fs.readFileSync(ledger, 'utf8'))).toEqual(updated);
+  } finally { s.cleanup(); }
+});
+
 test('a stale correction and damaged ledger cannot overwrite the recorded association', async () => {
   const s = setup();
   try {
