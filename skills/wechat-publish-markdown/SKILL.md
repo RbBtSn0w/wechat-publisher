@@ -13,8 +13,8 @@ Use the [v1 handoff contract](https://github.com/RbBtSn0w/wechat-publisher/blob/
 
 1. Reuse the active `taskId`, `contentId`, goal, completion choice, working directory, and any selected assets. Keep the analysis dates and coverage limitations with the draft when they affect a claim. An analysis source is optional. If the manuscript has not been saved, continue writing in this conversation and save it before layout. Add the absolute Markdown path and its SHA-256 to the same brief. For an intentional edit, record the new hash after the user selects that revision. If a file changed unexpectedly during setup, identify the mismatch before selecting a revision.
 2. For `preview` or `export`, keep one local copy of the active brief and select a durable HTML destination for this task. Use a new file or this task's previous preview location. Set `workspacePath` to the known working directory when the Markdown uses project-relative resources. The helper reads the brief, runs the existing file-only export from that directory, and validates the returned path, hashes, and standalone UTF-8 HTML. No WeChat setup is required.
-3. Run the bundled helper with absolute paths to the helper, brief, and output in the Agent environment. Start with the installed CLI. A blocked attempt leaves the brief and draft in place. Use the reported next action, keep the same arguments for the brief and preview, and recheck the tool when the user resumes.
-4. If Node.js is unavailable, check whether the user's terminal already has a compatible runtime. When it does, locate that runtime in a new Agent shell or select its existing toolchain for this invocation. When it does not, use the [official Node.js LTS installer](https://nodejs.org/en/download) and return to this conversation after setup. If the CLI alone is absent or incompatible, ask only for needed package retrieval approval. Once approved use `--npx`, which selects the stable package and uses the same resolved version for the capability check and export. If npm access fails or the stable version lacks a compatible export, use a still-available [verified preview archive](https://github.com/RbBtSn0w/wechat-publisher/issues/43) and its published SHA-256. If the user declines setup, retain the brief and original draft and offer the same resume action when they are ready.
+3. Run the bundled helper with absolute paths to the helper, brief, and output in the Agent environment. Start with the installed CLI. A blocked attempt leaves the brief and draft in place. Keep the same brief and preview arguments and follow [the setup pause and resume guidance](#pause-and-resume-in-the-same-conversation).
+4. If Node.js is unavailable, check whether the user's terminal already has a compatible runtime. When it does, locate that runtime in a new Agent shell or select its existing toolchain for this invocation. When it does not, use the [official Node.js LTS installer](https://nodejs.org/en/download) and return to this conversation after setup. If the CLI alone is absent or incompatible, ask only for needed package retrieval approval. Once approved use `--npx`, which selects the stable package and uses the same resolved version for the capability check and export. If npm access fails or the stable version lacks a compatible export, use a still-available [verified preview archive](https://github.com/RbBtSn0w/wechat-publisher/issues/43) and its published SHA-256. If the user declines setup, preserve the brief and saved Markdown for the same resume action.
 5. On exit 0, correlate the returned envelope with the active brief and keep it with this task. Return the verified absolute HTML link in the originating production reply, so the same reply can reopen it. On exit 1, use the diagnostics and next action from the failed envelope or the pre-export diagnostic on stderr. Preserve the Markdown and report the recovery action without linking an earlier preview.
 
 ```bash
@@ -27,9 +27,26 @@ For `draft`, resolve the optional account, author, and environment references ag
 
 See the [synthetic compatibility walkthrough](https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/skill-handoff-acceptance.md) for reproducible local checks.
 
+## Pause and resume in the same conversation
+
+If setup needs the user's help, pause layout after saving the Markdown and
+remembering its absolute path and SHA-256. In the pause reply, show the saved
+path, the exact tool missing or incompatible in the export environment, and
+the action to make it available. Ask the user to return here and say “Continue
+formatting that article” (“继续排刚才那篇”).
+
+Recheck availability and export capabilities in the environment where the
+export will run. Reuse the saved path, version, working directory, and assets.
+If the user's terminal can run the tool and the Agent environment still
+fails, report the failed check and the recovery action for that environment
+(for example, start a fresh Agent shell with the installed toolchain on its
+PATH). Keep the saved work so the user can continue here after setup. Ask for
+a different path or revision only if the file genuinely changed or cannot be
+identified from the saved task.
+
 ## First preview with the CLI
 
-1. Identify the saved Markdown from the current conversation. Reuse its absolute path, version, and adjacent assets. If setup interrupts the task, state which source will be used and give the single action needed to resume. When the user says to continue, recheck the environment in the same conversation and resume with that source. Ask for the path or revision only if it is genuinely unclear or the file changed while setup was pending.
+1. Identify the saved Markdown from the current conversation. Reuse its absolute path, version, and adjacent assets. Follow [the setup pause and resume guidance](#pause-and-resume-in-the-same-conversation) when the user needs to help with setup.
 2. In the Agent's execution environment, try `wechat-pub export --help`. If the help describes `--output` as a `standalone HTML preview`, reuse that executable. If only an older CLI is available or the command is missing, check `node --version` and `npm --version`. Node.js must be at least 22.14.0. If the runtime is missing or too old on macOS, direct the user to the [official Node.js LTS installer](https://nodejs.org/en/download). A standard macOS account needs administrator authorization when the installer asks to install. Once the user finishes, recheck Node.js/npm and continue with the original path. A working Node.js in the user's terminal may require a fresh Agent shell to be visible.
 3. With compatible Node.js/npm and no compatible installed CLI, prefer `npx --yes @rbbtsn0w/wechat-publisher@latest export --help` and use the same npm package for export if it advertises standalone previews. Follow the execution environment's approval flow for package downloads before using `--yes` to suppress npm's prompt. Global npm installation and PATH changes are optional and must wait for a separate user request. If npm global installation already failed with `EACCES`, continue with `npx`.
 4. If the npm stable package still emits an HTML fragment, select a downloadable archive from the [verified first-preview packages](https://github.com/RbBtSn0w/wechat-publisher/issues/43). Verify its published SHA-256 using the [PR preview artifact instructions](https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/release-train.md#pr-preview-artifacts). If the archive is inaccessible or expired, state that blocker and preserve the source for the next turn.
