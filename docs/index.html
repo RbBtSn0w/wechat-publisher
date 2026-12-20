@@ -1,0 +1,1744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wechat-pub — Local-first, Agent-native Markdown to WeChat Drafts</title>
+  <meta name="description" content="Local-first, Agent-native CLI to preview Markdown and sync drafts to WeChat Official Accounts. No WeChat AppID needed for local preview." />
+  <style>
+    :root {
+      --bg: #fafaf8;
+      --bg-elevated: #ffffff;
+      --bg-muted: #f2f3ef;
+      --bg-code: #14181f;
+      --text: #15191e;
+      --text-secondary: #4c5561;
+      --text-muted: #6e7785;
+      --border: #e3e6e1;
+      --border-strong: #cfd5cd;
+      --accent: #07c160;
+      --accent-dark: #059e4e;
+      --accent-soft: rgba(7, 193, 96, 0.1);
+      --accent-border: rgba(7, 193, 96, 0.28);
+      --warn: #b45309;
+      --warn-soft: rgba(217, 119, 6, 0.1);
+      --danger: #b91c1c;
+      --danger-soft: rgba(220, 38, 38, 0.08);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 30px -12px rgba(15, 23, 42, 0.1);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "SF Mono", "Fira Code", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-color-mode="auto"] {
+        --bg: #0d1117;
+        --bg-elevated: #151b23;
+        --bg-muted: #1b232e;
+        --bg-code: #090c10;
+        --text: #edf2f7;
+        --text-secondary: #b0bac7;
+        --text-muted: #828e9e;
+        --border: #26303d;
+        --border-strong: #374456;
+        --accent: #18d470;
+        --accent-dark: #07c160;
+        --accent-soft: rgba(24, 212, 112, 0.12);
+        --accent-border: rgba(24, 212, 112, 0.3);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.12);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.12);
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.45);
+      }
+    }
+
+    :root[data-color-mode="dark"] {
+      --bg: #0d1117;
+      --bg-elevated: #151b23;
+      --bg-muted: #1b232e;
+      --bg-code: #090c10;
+      --text: #edf2f7;
+      --text-secondary: #b0bac7;
+      --text-muted: #828e9e;
+      --border: #26303d;
+      --border-strong: #374456;
+      --accent: #18d470;
+      --accent-dark: #07c160;
+      --accent-soft: rgba(24, 212, 112, 0.12);
+      --accent-border: rgba(24, 212, 112, 0.3);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.12);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(7, 193, 96, 0.28);
+    }
+
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .lang-btn.active {
+      background: var(--bg-elevated);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 56px;
+      border-bottom: 1px solid var(--border);
+      background:
+        radial-gradient(640px 260px at 50% -40px, var(--accent-soft), transparent 70%);
+    }
+
+    .hero-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      text-align: center;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 22px;
+    }
+
+    :root[data-color-mode="dark"] .hero-badge {
+      color: var(--accent);
+    }
+
+    .badge-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .hero h1 {
+      margin: 0 0 18px;
+      font-size: clamp(30px, 5vw, 48px);
+      line-height: 1.16;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+    }
+
+    .hero-subtitle {
+      margin: 0 auto 30px;
+      max-width: 680px;
+      font-size: clamp(16px, 2vw, 18.5px);
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    .copy-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 760px;
+      margin: 0 auto 22px;
+      padding: 10px 12px 10px 18px;
+      background: var(--bg-code);
+      color: #e6edf3;
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: var(--shadow-md);
+      text-align: left;
+    }
+
+    .copy-bar code {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+
+    .copy-bar code::-webkit-scrollbar {
+      display: none;
+    }
+
+    .copy-prompt {
+      color: #3fb950;
+      user-select: none;
+      margin-right: 8px;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f0f6fc;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .copy-btn.copied {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px 18px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .hero-meta a {
+      text-decoration: none;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-strong);
+      padding-bottom: 1px;
+    }
+
+    .hero-meta a:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Sections */
+    .section {
+      padding: 64px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-header {
+      max-width: 700px;
+      margin-bottom: 32px;
+    }
+
+    .section-kicker {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent-dark);
+      margin-bottom: 8px;
+    }
+
+    :root[data-color-mode="dark"] .section-kicker {
+      color: var(--accent);
+    }
+
+    .section-header h2 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.2vw, 32px);
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .section-header p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 16px;
+    }
+
+    /* 3-Path Quickstart */
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .tab-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+    }
+
+    .tab-btn.active .tab-tag {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+
+    .tab-panel {
+      display: none;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .code-block-wrap {
+      position: relative;
+      background: var(--bg-code);
+      color: #e6edf3;
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      overflow-x: auto;
+    }
+
+    .code-block-wrap pre {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre;
+    }
+
+    .code-block-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: #8b949e;
+    }
+
+    .code-comment {
+      color: #8b949e;
+    }
+
+    .callout-box {
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+    }
+
+    .callout-box h3 {
+      margin: 0 0 10px;
+      font-size: 16px;
+    }
+
+    .callout-box p,
+    .callout-box li {
+      font-size: 14px;
+      color: var(--text-secondary);
+      margin: 0 0 8px;
+    }
+
+    .callout-box ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+    }
+
+    .quote-prompt {
+      margin: 12px 0;
+      padding: 12px 14px;
+      border-left: 3px solid var(--accent);
+      background: var(--bg-elevated);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    /* 5-Theme Showcase */
+    .themes-layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .theme-selector {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .theme-option {
+      text-align: left;
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+
+    .theme-option:hover {
+      border-color: var(--border-strong);
+    }
+
+    .theme-option.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .theme-option-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .theme-name-code {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .theme-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .theme-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .preview-shell {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-md);
+    }
+
+    .preview-chrome {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 18px;
+      background: var(--bg-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preview-cmd {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .preview-canvas {
+      padding: 28px 30px;
+      background: #ffffff;
+      color: #2c2c2e;
+      transition: all 0.2s ease;
+    }
+
+    /* Theme Preview Variants (always rendered on white paper like WeChat MP) */
+    .preview-article h3.pv-h1 {
+      margin: 0 0 14px;
+      line-height: 1.35;
+    }
+
+    .preview-article h4.pv-h2 {
+      margin: 20px 0 10px;
+      line-height: 1.4;
+    }
+
+    .preview-article p.pv-p {
+      margin: 0 0 14px;
+      font-size: 15px;
+      line-height: 1.75;
+    }
+
+    .preview-article blockquote.pv-quote {
+      margin: 16px 0;
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+
+    .preview-article ul.pv-ul {
+      margin: 12px 0 16px;
+      padding-left: 24px;
+    }
+
+    .preview-article ul.pv-ul li {
+      margin-bottom: 6px;
+      font-size: 14.5px;
+      line-height: 1.7;
+    }
+
+    .preview-article pre.pv-pre {
+      margin: 16px 0 0;
+      padding: 14px 16px;
+      border-radius: 8px;
+      background: #282c34;
+      color: #abb2bf;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow-x: auto;
+    }
+
+    /* 1. wechat-publisher-legacy */
+    .theme-wechat-publisher-legacy {
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #353535;
+    }
+    .theme-wechat-publisher-legacy .pv-h1 {
+      font-size: 21px;
+      text-align: center;
+      border-bottom: 2px solid #07c160;
+      padding-bottom: 8px;
+      color: #111111;
+    }
+    .theme-wechat-publisher-legacy .pv-h2 {
+      font-size: 17px;
+      border-left: 5px solid #07c160;
+      padding-left: 10px;
+      color: #000000;
+    }
+    .theme-wechat-publisher-legacy .pv-quote {
+      border-left: 4px solid #07c160;
+      background: #f8f8f8;
+      border-radius: 8px;
+      color: #555555;
+    }
+    .theme-wechat-publisher-legacy .pv-inline-code {
+      color: #e91e63;
+      background: rgba(233, 30, 99, 0.06);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+    }
+    .theme-wechat-publisher-legacy .pv-strong {
+      color: #07c160;
+    }
+
+    /* 2. apple */
+    .theme-apple {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      color: #2c2c2e;
+      letter-spacing: 0.3px;
+    }
+    .theme-apple .pv-h1 {
+      font-size: 21px;
+      font-weight: 700;
+      color: #1d1d1f;
+    }
+    .theme-apple .pv-h2 {
+      font-size: 17.5px;
+      font-weight: 700;
+      color: #1d1d1f;
+      border-bottom: 1px solid #e5e5ea;
+      padding-bottom: 6px;
+    }
+    .theme-apple .pv-quote {
+      border-left: 3px solid #d2d2d7;
+      background: #f5f5f7;
+      border-radius: 6px;
+      color: #515154;
+    }
+    .theme-apple .pv-inline-code {
+      color: #1d1d1f;
+      background: #f2f2f7;
+      border: 1px solid #e5e5ea;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+    }
+    .theme-apple .pv-strong {
+      color: #111111;
+    }
+
+    /* 3. grace */
+    .theme-grace {
+      font-family: Georgia, "Noto Serif SC", "Songti SC", "PingFang SC", serif;
+      color: #3a3632;
+    }
+    .theme-grace .pv-h1 {
+      font-size: 22px;
+      font-weight: 700;
+      color: #2d2620;
+      text-align: center;
+      letter-spacing: 0.03em;
+    }
+    .theme-grace .pv-h2 {
+      font-size: 17.5px;
+      color: #7c4d2b;
+      border-bottom: 1px dashed #d6c5b3;
+      padding-bottom: 5px;
+    }
+    .theme-grace .pv-quote {
+      border-left: 3px solid #b58963;
+      background: #fbf7f2;
+      border-radius: 4px;
+      color: #5f5246;
+      font-style: italic;
+    }
+    .theme-grace .pv-inline-code {
+      color: #7c4d2b;
+      background: #f5ede4;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+    }
+    .theme-grace .pv-strong {
+      color: #7c4d2b;
+    }
+
+    /* 4. geek */
+    .theme-geek {
+      font-family: "SF Mono", Menlo, Consolas, "PingFang SC", monospace;
+      color: #1f2937;
+    }
+    .theme-geek .pv-h1 {
+      font-size: 20px;
+      color: #0f172a;
+      border-left: 4px solid #2563eb;
+      padding-left: 10px;
+    }
+    .theme-geek .pv-h2 {
+      font-size: 16.5px;
+      color: #1d4ed8;
+      background: #eff6ff;
+      padding: 5px 10px;
+      border-radius: 4px;
+    }
+    .theme-geek .pv-quote {
+      border-left: 3px solid #2563eb;
+      background: #f8fafc;
+      color: #475569;
+      border-radius: 0 6px 6px 0;
+    }
+    .theme-geek .pv-inline-code {
+      color: #1e40af;
+      background: #dbeafe;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 0.88em;
+    }
+    .theme-geek .pv-strong {
+      color: #1d4ed8;
+    }
+
+    /* 5. modern-tech */
+    .theme-modern-tech {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", sans-serif;
+      color: #1e293b;
+    }
+    .theme-modern-tech .pv-h1 {
+      font-size: 21px;
+      color: #0f172a;
+      border-bottom: 2px solid #0ea5e9;
+      padding-bottom: 7px;
+    }
+    .theme-modern-tech .pv-h2 {
+      font-size: 17px;
+      color: #0369a1;
+      border-left: 4px solid #0ea5e9;
+      padding-left: 10px;
+    }
+    .theme-modern-tech .pv-quote {
+      border-left: 4px solid #0ea5e9;
+      background: #f0f9ff;
+      border-radius: 8px;
+      color: #0c4a6e;
+    }
+    .theme-modern-tech .pv-inline-code {
+      color: #0284c7;
+      background: #e0f2fe;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+    }
+    .theme-modern-tech .pv-strong {
+      color: #0284c7;
+    }
+
+    /* Highlights / Before-After Grid */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .feature-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 18px;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-card > p {
+      margin: 0 0 16px;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .compare-pane {
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      background: var(--bg-muted);
+      font-size: 13px;
+    }
+
+    .compare-pane.bad {
+      border-color: rgba(220, 38, 38, 0.25);
+      background: var(--danger-soft);
+    }
+
+    .compare-pane.good {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+
+    .compare-label {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .compare-pane.bad .compare-label {
+      color: var(--danger);
+    }
+
+    .compare-pane.good .compare-label {
+      color: var(--accent-dark);
+    }
+
+    :root[data-color-mode="dark"] .compare-pane.good .compare-label {
+      color: var(--accent);
+    }
+
+    .mini-list {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text);
+    }
+
+    .mini-list li {
+      margin-bottom: 4px;
+    }
+
+    .phantom-bullet {
+      list-style-type: disc;
+    }
+
+    .doctor-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .doctor-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .pill {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-muted);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    /* Closed-loop Agent Workflow */
+    .workflow-track {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      position: relative;
+    }
+
+    .workflow-step {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent-dark);
+      font-weight: 700;
+    }
+
+    :root[data-color-mode="dark"] .step-num {
+      color: var(--accent);
+    }
+
+    .workflow-step h3 {
+      margin: 0;
+      font-size: 16px;
+      font-family: var(--font-mono);
+    }
+
+    .workflow-step p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .workflow-contract {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    .site-footer {
+      padding: 36px 0 48px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      text-decoration: none;
+      color: var(--text-secondary);
+    }
+
+    .footer-links a:hover {
+      color: var(--accent);
+    }
+
+    @media (max-width: 900px) {
+      .panel-grid,
+      .themes-layout,
+      .cards-grid,
+      .workflow-track {
+        grid-template-columns: 1fr;
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .compare-grid,
+      .doctor-list {
+        grid-template-columns: 1fr;
+      }
+
+      .copy-bar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .copy-btn {
+        align-self: flex-end;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark">wx</span>
+        <span>wechat-pub</span>
+      </a>
+      <nav class="header-nav" aria-label="Primary">
+        <div class="nav-links">
+          <a href="#quickstart" data-i18n="nav.quickstart">Quickstart</a>
+          <a href="#themes" data-i18n="nav.themes">Themes</a>
+          <a href="#highlights" data-i18n="nav.highlights">Architecture</a>
+          <a href="#workflow" data-i18n="nav.workflow">Agent Loop</a>
+        </div>
+        <div class="header-controls">
+          <div class="lang-toggle" role="group" aria-label="Language toggle">
+            <button type="button" class="lang-btn active" data-lang="en">English</button>
+            <button type="button" class="lang-btn" data-lang="zh">简体中文</button>
+          </div>
+          <button type="button" class="icon-btn" id="color-mode-btn" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-badge">
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span data-i18n="hero.badge">No WeChat AppID needed for local preview</span>
+        </div>
+        <h1 data-i18n="hero.title">Local-first, Agent-native Markdown to WeChat Drafts</h1>
+        <p class="hero-subtitle" data-i18n="hero.subtitle">
+          Render high-fidelity WeChat Official Account previews locally with Mermaid diagrams, LaTeX math, and inlined local images. When ready, run preflight checks and sync safely to the WeChat Draft Box only—never auto-publishing to live followers.
+        </p>
+
+        <div class="copy-bar">
+          <code><span class="copy-prompt">$</span>npx --yes @rbbtsn0w/wechat-publisher@latest export article.md --output preview.html</code>
+          <button type="button" class="copy-btn" data-copy="npx --yes @rbbtsn0w/wechat-publisher@latest export article.md --output preview.html" data-i18n="common.copy">Copy</button>
+        </div>
+
+        <div class="hero-meta">
+          <span data-i18n="hero.req">Requires Node.js &gt;= 22.14.0</span>
+          <span>·</span>
+          <a href="https://github.com/RbBtSn0w/wechat-publisher" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <span>·</span>
+          <a href="https://www.npmjs.com/package/@rbbtsn0w/wechat-publisher" target="_blank" rel="noopener noreferrer">npm (@rbbtsn0w/wechat-publisher)</a>
+          <span>·</span>
+          <a href="https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/handoff-v1.md" target="_blank" rel="noopener noreferrer" data-i18n="hero.handoff">v1 Handoff Contract</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Path Quickstart -->
+    <section class="section" id="quickstart">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker" data-i18n="qs.kicker">Quickstart</span>
+          <h2 data-i18n="qs.title">Three paths from Markdown to WeChat</h2>
+          <p data-i18n="qs.desc">Start with zero credentials for local HTML/clipboard previews, invoke via AI Agent Skill, or run full diagnostics before syncing to your Official Account Draft Box.</p>
+        </div>
+
+        <div class="tabs-bar" role="tablist" aria-label="Quickstart paths">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="agent">
+            <span data-i18n="qs.tabA">Path A: AI Agent Skill</span>
+            <span class="tab-tag">Codex / Claude Code</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="npx">
+            <span data-i18n="qs.tabB">Path B: Zero-Credential npx Preview</span>
+            <span class="tab-tag" data-i18n="qs.noAppId">No AppID</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="sync">
+            <span data-i18n="qs.tabC">Path C: Verified Draft Box Sync</span>
+            <span class="tab-tag">doctor + sync</span>
+          </button>
+        </div>
+
+        <!-- Tab A -->
+        <div class="tab-panel active" id="tab-agent" role="tabpanel">
+          <div class="panel-grid">
+            <div>
+              <div class="callout-box">
+                <h3 data-i18n="qs.a.title">Install skills/wechat-publish-markdown</h3>
+                <p data-i18n="qs.a.desc">Install the bundled skill into Codex or Claude Code, then ask directly in the same conversation:</p>
+                <div class="quote-prompt" data-i18n="qs.a.prompt">
+                  "Use $wechat-publish-markdown to format that article for WeChat and generate a local preview only."
+                </div>
+                <p data-i18n="qs.a.note">The Agent verifies Node.js &gt;= 22.14.0, preserves your manuscript and adjacent assets, and returns a clickable standalone HTML preview—or runs the Draft Box workflow on explicit request.</p>
+              </div>
+            </div>
+            <div class="code-block-wrap">
+              <div class="code-block-header">
+                <span>Agent CLI &amp; Receipt Contract</span>
+                <button type="button" class="copy-btn" data-copy='wechat-pub export "/workspace/article.md" --output "/workspace/preview.html" --json' data-i18n="common.copy">Copy</button>
+              </div>
+              <pre><span class="code-comment"># Machine-readable receipt (handoff-v1)</span>
+wechat-pub export "/workspace/article.md" \
+  --output "/workspace/preview.html" \
+  --json
+
+<span class="code-comment"># Record verified published URL after human publish</span>
+wechat-pub link-article brief.json \
+  --url "https://mp.weixin.qq.com/s/..."</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab B -->
+        <div class="tab-panel" id="tab-npx" role="tabpanel">
+          <div class="panel-grid">
+            <div class="code-block-wrap">
+              <div class="code-block-header">
+                <span>Zero-Credential Local Preview</span>
+                <button type="button" class="copy-btn" data-copy='npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "article-preview.html"' data-i18n="common.copy">Copy</button>
+              </div>
+              <pre><span class="code-comment"># 1. Standalone UTF-8 HTML (local images inlined as data URIs)</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "article-preview.html"
+
+<span class="code-comment"># 2. macOS-only: copy rich-text HTML directly to clipboard</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --clip
+
+<span class="code-comment"># 3. Fail fast on warnings or Mermaid/formula errors</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "preview.html" --strict</pre>
+            </div>
+            <div class="callout-box">
+              <h3 data-i18n="qs.b.title">100% Local. Zero Credentials.</h3>
+              <ul>
+                <li data-i18n="qs.b.li1">Runs without <code>WECHAT_APP_ID</code> or <code>WECHAT_APP_SECRET</code>.</li>
+                <li data-i18n="qs.b.li2"><code>--output</code> produces a portable, self-contained HTML file with local media inlined as Base64 <code>data:</code> URIs.</li>
+                <li data-i18n="qs.b.li3"><code>--clip</code> streams rich-text HTML via <code>stdin</code> to macOS <code>osascript</code> pasteboard (use <code>--output</code> on Linux/Windows).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab C -->
+        <div class="tab-panel" id="tab-sync" role="tabpanel">
+          <div class="panel-grid">
+            <div class="code-block-wrap">
+              <div class="code-block-header">
+                <span>Init → Doctor → Dry-Run → Draft Sync</span>
+                <button type="button" class="copy-btn" data-copy='npx --yes @rbbtsn0w/wechat-publisher@latest doctor && npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md" --dry-run' data-i18n="common.copy">Copy</button>
+              </div>
+              <pre><span class="code-comment"># 1. Initialize wechat.config.yml &amp; .env (auto-adds .env to .gitignore)</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest init
+
+<span class="code-comment"># 2. Diagnostics: Node, .env shadowing, XDG, IP, token &amp; Kroki</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest doctor
+
+<span class="code-comment"># 3. Local preflight without calling WeChat write APIs</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md" --dry-run
+
+<span class="code-comment"># 4. Sync safely to WeChat Draft Box only</span>
+npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
+            </div>
+            <div class="callout-box">
+              <h3 data-i18n="qs.c.title">Safe Draft Box Boundaries</h3>
+              <ul>
+                <li data-i18n="qs.c.li1">Add the public egress IP reported by <code>wechat-pub doctor</code> to your Official Account IP Whitelist at <code>mp.weixin.qq.com</code>.</li>
+                <li data-i18n="qs.c.li2"><code>sync</code>, <code>latest</code>, and <code>publish-dir</code> only create or update drafts; final publishing remains human-controlled.</li>
+                <li data-i18n="qs.c.li3">Single-attempt writes: if a network error yields <code>WRITE_RESULT_UNKNOWN</code>, reconcile via <code>--reconcile</code> before retrying.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5-Theme Showcase -->
+    <section class="section" id="themes">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker" data-i18n="themes.kicker">5 Built-in Themes</span>
+          <h2 data-i18n="themes.title">Switch typography &amp; hierarchy with one flag</h2>
+          <p data-i18n="themes.desc">Pass <code>--theme &lt;name&gt;</code> on <code>export</code> or set <code>style: &lt;name&gt;</code> in <code>wechat.config.yml</code>. Click any theme below to inspect its live WeChat card rendering.</p>
+        </div>
+
+        <div class="themes-layout">
+          <div class="theme-selector" role="listbox" aria-label="Built-in themes">
+            <button type="button" class="theme-option active" data-theme="wechat-publisher-legacy">
+              <div class="theme-option-top">
+                <span class="theme-name-code">wechat-publisher-legacy</span>
+                <span class="theme-swatch" style="background:#07c160"></span>
+              </div>
+              <div class="theme-desc" data-i18n="themes.legacy.desc">Classic tech blog (default). Backward-compatible default; default, tech, and unknown values resolve here.</div>
+            </button>
+            <button type="button" class="theme-option" data-theme="apple">
+              <div class="theme-option-top">
+                <span class="theme-name-code">apple</span>
+                <span class="theme-swatch" style="background:#1d1d1f"></span>
+              </div>
+              <div class="theme-desc" data-i18n="themes.apple.desc">Apple-inspired minimalism with clean whitespace, clear hierarchy, and SF Pro / PingFang typography.</div>
+            </button>
+            <button type="button" class="theme-option" data-theme="grace">
+              <div class="theme-option-top">
+                <span class="theme-name-code">grace</span>
+                <span class="theme-swatch" style="background:#7c4d2b"></span>
+              </div>
+              <div class="theme-desc" data-i18n="themes.grace.desc">Editorial &amp; long-form essays with soft serif styling and comfortable line height for deep reading.</div>
+            </button>
+            <button type="button" class="theme-option" data-theme="geek">
+              <div class="theme-option-top">
+                <span class="theme-name-code">geek</span>
+                <span class="theme-swatch" style="background:#2563eb"></span>
+              </div>
+              <div class="theme-desc" data-i18n="themes.geek.desc">Geek &amp; engineering docs with high-contrast code blocks and compact layout for tutorials.</div>
+            </button>
+            <button type="button" class="theme-option" data-theme="modern-tech">
+              <div class="theme-option-top">
+                <span class="theme-name-code">modern-tech</span>
+                <span class="theme-swatch" style="background:#0ea5e9"></span>
+              </div>
+              <div class="theme-desc" data-i18n="themes.modern.desc">Modern tech publication with crisp geometric headings and accent cards for architecture posts.</div>
+            </button>
+          </div>
+
+          <div class="preview-shell">
+            <div class="preview-chrome">
+              <code class="preview-cmd" id="theme-cmd-preview">wechat-pub export article.md --output preview.html --theme wechat-publisher-legacy</code>
+              <button type="button" class="copy-btn" id="theme-copy-btn" data-copy="wechat-pub export article.md --output preview.html --theme wechat-publisher-legacy" data-i18n="common.copy">Copy</button>
+            </div>
+            <div class="preview-canvas">
+              <article class="preview-article theme-wechat-publisher-legacy" id="theme-preview-article">
+                <h3 class="pv-h1" data-i18n="preview.h1">Local-first WeChat Publishing Architecture</h3>
+                <p class="pv-p" data-i18n="preview.p1">
+                  Run <code class="pv-inline-code">wechat-pub export</code> to inline CSS with Juice and validate local assets before touching <strong class="pv-strong">WeChat Draft Box</strong> APIs.
+                </p>
+                <h4 class="pv-h2" data-i18n="preview.h2">Why Pre-Upload Preflight Matters</h4>
+                <blockquote class="pv-quote" data-i18n="preview.quote">
+                  Permanent media quota should never be spent on a draft that fails title, cover, or placeholder checks.
+                </blockquote>
+                <ul class="pv-ul">
+                  <li data-i18n="preview.li1">Code-fence-aware placeholder scan (<code class="pv-inline-code">[TODO]</code>, <code class="pv-inline-code">local://</code>)</li>
+                  <li data-i18n="preview.li2">Clean <code class="pv-inline-code">&lt;ul&gt;&lt;li&gt;</code> rendering with zero phantom bullets</li>
+                </ul>
+                <pre class="pv-pre">wechat-pub sync "_posts/release.md" --dry-run --json</pre>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Engineering Highlights & Before/After -->
+    <section class="section" id="highlights">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker" data-i18n="hl.kicker">Engineering Highlights</span>
+          <h2 data-i18n="hl.title">Built for WeChat editor quirks &amp; safe automation</h2>
+          <p data-i18n="hl.desc">Every command enforces deterministic preflight gates, WeChat-safe HTML normalization, and read-only diagnostics.</p>
+        </div>
+
+        <div class="cards-grid">
+          <!-- Card 1: Phantom Bullet Fix -->
+          <div class="feature-card">
+            <h3 data-i18n="hl.c1.title">Before / After: &lt;ul&gt;&lt;li&gt; Phantom Bullet Fix</h3>
+            <p data-i18n="hl.c1.desc">WeChat's editor turns nested &lt;p&gt; and trailing &lt;br&gt; inside list items into empty phantom bullets. wechat-pub normalizes list items during Juice CSS inlining.</p>
+            <div class="compare-grid">
+              <div class="compare-pane bad">
+                <span class="compare-label" data-i18n="hl.before">Before (Raw Paste)</span>
+                <ul class="mini-list phantom-bullet">
+                  <li>First item</li>
+                  <li>&nbsp;</li>
+                  <li>Second item</li>
+                  <li>&nbsp;</li>
+                </ul>
+              </div>
+              <div class="compare-pane good">
+                <span class="compare-label" data-i18n="hl.after">After (wechat-pub)</span>
+                <ul class="mini-list">
+                  <li>First item</li>
+                  <li>Second item</li>
+                  <li>Third item</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Mermaid & LaTeX -->
+          <div class="feature-card">
+            <h3 data-i18n="hl.c2.title">Mermaid Diagrams &amp; LaTeX Math</h3>
+            <p data-i18n="hl.c2.desc">Automatically renders Mermaid blocks and inline/block LaTeX formulas into static images (inlined for export, uploaded to WeChat CDN for sync).</p>
+            <div class="compare-grid">
+              <div class="compare-pane">
+                <span class="compare-label">Resilient Default</span>
+                <span data-i18n="hl.c2.graceful">Graceful fallback with <code>MERMAID_RENDER_FAILED</code> / <code>FORMULA_RENDER_FAILED</code> warnings when Kroki is unreachable.</span>
+              </div>
+              <div class="compare-pane good">
+                <span class="compare-label">Strict CI / Export</span>
+                <span data-i18n="hl.c2.strict">Pass <code>--strict</code> on <code>export</code> or <code>publish-dir</code> to fail fast on any diagram or formula render error.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Pre-Upload Preflight Gate -->
+          <div class="feature-card">
+            <h3 data-i18n="hl.c3.title">Pre-Upload Preflight Gate</h3>
+            <p data-i18n="hl.c3.desc"><code>publish-dir</code> and <code>sync</code> run full dry-run validation before uploading any permanent WeChat CDN asset, protecting your media quota.</p>
+            <div class="pill-row">
+              <span class="pill">code-fence aware [TODO]</span>
+              <span class="pill">realpathSync containment</span>
+              <span class="pill">magic-byte MIME check</span>
+              <span class="pill">neuterLinksToSpans</span>
+            </div>
+          </div>
+
+          <!-- Card 4: wechat-pub doctor -->
+          <div class="feature-card">
+            <h3 data-i18n="hl.c4.title">wechat-pub doctor [--offline] [--json]</h3>
+            <p data-i18n="hl.c4.desc">One-command environment &amp; connectivity diagnostic that reports exact remediation hints without writing any drafts.</p>
+            <div class="doctor-list">
+              <div class="doctor-item"><span class="status-dot"></span>Node.js &gt;= 22.14.0</div>
+              <div class="doctor-item"><span class="status-dot"></span>.env shadowing</div>
+              <div class="doctor-item"><span class="status-dot"></span>XDG cache &amp; state</div>
+              <div class="doctor-item"><span class="status-dot"></span>Public egress IP</div>
+              <div class="doctor-item"><span class="status-dot"></span>WeChat token (RO)</div>
+              <div class="doctor-item"><span class="status-dot"></span>Kroki health probe</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Closed-loop Agent Workflow -->
+    <section class="section" id="workflow">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker" data-i18n="wf.kicker">Closed-Loop Agent Workflow</span>
+          <h2 data-i18n="wf.title">From content brief to verified published article</h2>
+          <p data-i18n="wf.desc">Designed around the v1 handoff contract so upstream analysis tools, Agent Skills, the CLI, and post-publish association work seamlessly together.</p>
+        </div>
+
+        <div class="workflow-track">
+          <div class="workflow-step">
+            <div class="step-num"><span>01</span><span>BRIEF</span></div>
+            <h3>Fubiao</h3>
+            <p data-i18n="wf.s1.desc">Produces a structured brief with opaque <code>taskId</code> &amp; <code>contentId</code>, writing goal, and completion target (<code>preview</code>, <code>export</code>, or <code>draft</code>).</p>
+            <div class="workflow-contract">handoff-brief-v1.schema.json</div>
+          </div>
+
+          <div class="workflow-step">
+            <div class="step-num"><span>02</span><span>SKILL</span></div>
+            <h3>wechat-publish-markdown</h3>
+            <p data-i18n="wf.s2.desc">Agent Skill checks runtime readiness, preserves manuscript SHA-256 &amp; adjacent assets, and invokes the CLI with explicit user consent for remote writes.</p>
+            <div class="workflow-contract">skills/wechat-publish-markdown</div>
+          </div>
+
+          <div class="workflow-step">
+            <div class="step-num"><span>03</span><span>CLI</span></div>
+            <h3>wechat-pub</h3>
+            <p data-i18n="wf.s3.desc">Executes <code>export --json</code>, <code>sync --json</code>, or <code>publish-dir --json</code>, returning verified artifact digests and draft media IDs.</p>
+            <div class="workflow-contract">handoff-preview-result-v1</div>
+          </div>
+
+          <div class="workflow-step">
+            <div class="step-num"><span>04</span><span>ASSOCIATE</span></div>
+            <h3>link-article</h3>
+            <p data-i18n="wf.s4.desc">After human review and publishing in WeChat MP, <code>wechat-pub link-article</code> binds the live article URL back to the content brief.</p>
+            <div class="workflow-contract">article-association-v1</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>@rbbtsn0w/wechat-publisher</strong> · <span data-i18n="footer.license">Developed by RbBtSn0w · ISC License</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/RbBtSn0w/wechat-publisher" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.npmjs.com/package/@rbbtsn0w/wechat-publisher" target="_blank" rel="noopener noreferrer">npm</a>
+        <a href="https://github.com/RbBtSn0w/wechat-publisher/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">README (EN)</a>
+        <a href="https://github.com/RbBtSn0w/wechat-publisher/blob/main/README.md" target="_blank" rel="noopener noreferrer">README (中文)</a>
+        <a href="https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/runbooks/README.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.runbooks">Runbooks</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const I18N = {
+        en: {
+          "nav.quickstart": "Quickstart",
+          "nav.themes": "Themes",
+          "nav.highlights": "Architecture",
+          "nav.workflow": "Agent Loop",
+          "common.copy": "Copy",
+          "common.copied": "Copied!",
+          "hero.badge": "No WeChat AppID needed for local preview",
+          "hero.title": "Local-first, Agent-native Markdown to WeChat Drafts",
+          "hero.subtitle": "Render high-fidelity WeChat Official Account previews locally with Mermaid diagrams, LaTeX math, and inlined local images. When ready, run preflight checks and sync safely to the WeChat Draft Box only—never auto-publishing to live followers.",
+          "hero.req": "Requires Node.js >= 22.14.0",
+          "hero.handoff": "v1 Handoff Contract",
+          "qs.kicker": "Quickstart",
+          "qs.title": "Three paths from Markdown to WeChat",
+          "qs.desc": "Start with zero credentials for local HTML/clipboard previews, invoke via AI Agent Skill, or run full diagnostics before syncing to your Official Account Draft Box.",
+          "qs.tabA": "Path A: AI Agent Skill",
+          "qs.tabB": "Path B: Zero-Credential npx Preview",
+          "qs.tabC": "Path C: Verified Draft Box Sync",
+          "qs.noAppId": "No AppID",
+          "qs.a.title": "Install skills/wechat-publish-markdown",
+          "qs.a.desc": "Install the bundled skill into Codex or Claude Code, then ask directly in the same conversation:",
+          "qs.a.prompt": "\"Use $wechat-publish-markdown to format that article for WeChat and generate a local preview only.\"",
+          "qs.a.note": "The Agent verifies Node.js >= 22.14.0, preserves your manuscript and adjacent assets, and returns a clickable standalone HTML preview—or runs the Draft Box workflow on explicit request.",
+          "qs.b.title": "100% Local. Zero Credentials.",
+          "qs.b.li1": "Runs without WECHAT_APP_ID or WECHAT_APP_SECRET.",
+          "qs.b.li2": "--output produces a portable, self-contained HTML file with local media inlined as Base64 data: URIs.",
+          "qs.b.li3": "--clip streams rich-text HTML via stdin to macOS osascript pasteboard (use --output on Linux/Windows).",
+          "qs.c.title": "Safe Draft Box Boundaries",
+          "qs.c.li1": "Add the public egress IP reported by wechat-pub doctor to your Official Account IP Whitelist at mp.weixin.qq.com.",
+          "qs.c.li2": "sync, latest, and publish-dir only create or update drafts; final publishing remains human-controlled.",
+          "qs.c.li3": "Single-attempt writes: if a network error yields WRITE_RESULT_UNKNOWN, reconcile via --reconcile before retrying.",
+          "themes.kicker": "5 Built-in Themes",
+          "themes.title": "Switch typography & hierarchy with one flag",
+          "themes.desc": "Pass --theme <name> on export or set style: <name> in wechat.config.yml. Click any theme below to inspect its live WeChat card rendering.",
+          "themes.legacy.desc": "Classic tech blog (default). Backward-compatible default; default, tech, and unknown values resolve here.",
+          "themes.apple.desc": "Apple-inspired minimalism with clean whitespace, clear hierarchy, and SF Pro / PingFang typography.",
+          "themes.grace.desc": "Editorial & long-form essays with soft serif styling and comfortable line height for deep reading.",
+          "themes.geek.desc": "Geek & engineering docs with high-contrast code blocks and compact layout for tutorials.",
+          "themes.modern.desc": "Modern tech publication with crisp geometric headings and accent cards for architecture posts.",
+          "preview.h1": "Local-first WeChat Publishing Architecture",
+          "preview.p1": "Run wechat-pub export to inline CSS with Juice and validate local assets before touching WeChat Draft Box APIs.",
+          "preview.h2": "Why Pre-Upload Preflight Matters",
+          "preview.quote": "Permanent media quota should never be spent on a draft that fails title, cover, or placeholder checks.",
+          "preview.li1": "Code-fence-aware placeholder scan ([TODO], local://)",
+          "preview.li2": "Clean <ul><li> rendering with zero phantom bullets",
+          "hl.kicker": "Engineering Highlights",
+          "hl.title": "Built for WeChat editor quirks & safe automation",
+          "hl.desc": "Every command enforces deterministic preflight gates, WeChat-safe HTML normalization, and read-only diagnostics.",
+          "hl.c1.title": "Before / After: <ul><li> Phantom Bullet Fix",
+          "hl.c1.desc": "WeChat's editor turns nested <p> and trailing <br> inside list items into empty phantom bullets. wechat-pub normalizes list items during Juice CSS inlining.",
+          "hl.before": "Before (Raw Paste)",
+          "hl.after": "After (wechat-pub)",
+          "hl.c2.title": "Mermaid Diagrams & LaTeX Math",
+          "hl.c2.desc": "Automatically renders Mermaid blocks and inline/block LaTeX formulas into static images (inlined for export, uploaded to WeChat CDN for sync).",
+          "hl.c2.graceful": "Graceful fallback with MERMAID_RENDER_FAILED / FORMULA_RENDER_FAILED warnings when Kroki is unreachable.",
+          "hl.c2.strict": "Pass --strict on export or publish-dir to fail fast on any diagram or formula render error.",
+          "hl.c3.title": "Pre-Upload Preflight Gate",
+          "hl.c3.desc": "publish-dir and sync run full dry-run validation before uploading any permanent WeChat CDN asset, protecting your media quota.",
+          "hl.c4.title": "wechat-pub doctor [--offline] [--json]",
+          "hl.c4.desc": "One-command environment & connectivity diagnostic that reports exact remediation hints without writing any drafts.",
+          "wf.kicker": "Closed-Loop Agent Workflow",
+          "wf.title": "From content brief to verified published article",
+          "wf.desc": "Designed around the v1 handoff contract so upstream analysis tools, Agent Skills, the CLI, and post-publish association work seamlessly together.",
+          "wf.s1.desc": "Produces a structured brief with opaque taskId & contentId, writing goal, and completion target (preview, export, or draft).",
+          "wf.s2.desc": "Agent Skill checks runtime readiness, preserves manuscript SHA-256 & adjacent assets, and invokes the CLI with explicit user consent for remote writes.",
+          "wf.s3.desc": "Executes export --json, sync --json, or publish-dir --json, returning verified artifact digests and draft media IDs.",
+          "wf.s4.desc": "After human review and publishing in WeChat MP, wechat-pub link-article binds the live article URL back to the content brief.",
+          "footer.license": "Developed by RbBtSn0w · ISC License",
+          "footer.runbooks": "Runbooks"
+        },
+        zh: {
+          "nav.quickstart": "快速开始",
+          "nav.themes": "排版主题",
+          "nav.highlights": "核心架构",
+          "nav.workflow": "Agent 闭环",
+          "common.copy": "复制",
+          "common.copied": "已复制",
+          "hero.badge": "本地预览无需微信 AppID",
+          "hero.title": "Local-first、Agent-native 的 Markdown 到微信公众号排版与草稿箱同步工具",
+          "hero.subtitle": "无需微信 AppID 即可在本地生成高保真公众号排版预览（支持 Mermaid 图表、LaTeX 公式、本地图片内联）；需要入库时，通过预检门禁将文章仅同步至微信公众号草稿箱，绝不自动群发。",
+          "hero.req": "前置要求：Node.js >= 22.14.0",
+          "hero.handoff": "v1 内容交接契约",
+          "qs.kicker": "快速开始",
+          "qs.title": "从 Markdown 到公众号的 3 条路径",
+          "qs.desc": "零凭证即可本地导出 HTML 或写入剪贴板；也可通过 AI Agent Skill 调用，或使用 doctor 诊断后安全同步至草稿箱。",
+          "qs.tabA": "路径 A：AI Agent Skill",
+          "qs.tabB": "路径 B：零凭证 npx 本地预览",
+          "qs.tabC": "路径 C：诊断并同步至草稿箱",
+          "qs.noAppId": "无需 AppID",
+          "qs.a.title": "安装 skills/wechat-publish-markdown",
+          "qs.a.desc": "将 Skill 安装到 Codex 或 Claude Code 后，直接在当前对话中调用：",
+          "qs.a.prompt": "「用 $wechat-publish-markdown 把刚才那篇稿排成公众号样式，只生成本地预览。」",
+          "qs.a.note": "Agent 会自动检查 Node.js >= 22.14.0、保留原稿与配图路径，并生成可点击的独立 HTML 预览；仅在明确授权后执行草稿箱写入。",
+          "qs.b.title": "100% 本地运行 · 零微信凭证",
+          "qs.b.li1": "无需配置 WECHAT_APP_ID 或 WECHAT_APP_SECRET。",
+          "qs.b.li2": "--output 导出跨平台独立 HTML，自动将本地图片内联为 Base64 data: URI。",
+          "qs.b.li3": "--clip 通过 stdin 流式调用 macOS osascript 写入富文本剪贴板（Linux / Windows 请用 --output）。",
+          "qs.c.title": "草稿箱安全边界",
+          "qs.c.li1": "请将 wechat-pub doctor 检测到的公网出口 IP 添加到 mp.weixin.qq.com 公众号后台「IP 白名单」。",
+          "qs.c.li2": "sync、latest 与 publish-dir 仅创建或更新草稿箱，最终审核与群发完全由人工控制。",
+          "qs.c.li3": "单次写入语义：若网络异常触发 WRITE_RESULT_UNKNOWN，先通过 --reconcile 只读核对再继续。",
+          "themes.kicker": "5 套内置主题",
+          "themes.title": "一行参数切换公众号排版风格",
+          "themes.desc": "在 export 中使用 --theme <name>，或在 wechat.config.yml 中配置 style: <name>。点击下方主题实时预览渲染效果。",
+          "themes.legacy.desc": "经典技术博客风（默认）。向后兼容默认主题；default、tech 或未识别值均回退至此主题。",
+          "themes.apple.desc": "Apple 极简阅读风，克制留白、清晰层级与 SF Pro / 苹方系统字体排版。",
+          "themes.grace.desc": "优雅长文与专栏风，柔和衬线与舒适行距，适合深度阅读与随笔。",
+          "themes.geek.desc": "极客与工程文档风，高对比代码块与紧凑结构，适合技术教程与命令行输出。",
+          "themes.modern.desc": "现代科技风，清爽几何标题与高亮卡片，适合产品发布与架构解析。",
+          "preview.h1": "本地优先的公众号排版架构",
+          "preview.p1": "运行 wechat-pub export 进行 Juice CSS 内联与本地资源校验，无需调用微信草稿箱接口即可高保真预览。",
+          "preview.h2": "为什么需要上传前预检门禁",
+          "preview.quote": "绝不把永久素材配额浪费在标题超限、缺少封面或残留占位符的草稿上。",
+          "preview.li1": "代码围栏感知的占位符扫描（[TODO]、local://）",
+          "preview.li2": "彻底消除微信编辑器 <ul><li> 多余黑点",
+          "hl.kicker": "核心工程能力",
+          "hl.title": "专为微信编辑器特性与安全自动化打造",
+          "hl.desc": "所有命令均内置确定性预检门禁、微信安全 HTML 规范化与只读诊断。",
+          "hl.c1.title": "对比：<ul><li> 多余黑点修复",
+          "hl.c1.desc": "微信编辑器会将列表项内嵌套的 <p> 与末尾 <br> 渲染成空白黑点。wechat-pub 在 Juice 内联阶段自动清理列表节点。",
+          "hl.before": "修复前（直接粘贴）",
+          "hl.after": "修复后（wechat-pub）",
+          "hl.c2.title": "Mermaid 图表与 LaTeX 公式",
+          "hl.c2.desc": "自动将 Mermaid 代码块及行内/块级 LaTeX 公式渲染为静态图片（导出时内联，同步草稿时上传至微信 CDN）。",
+          "hl.c2.graceful": "Kroki 不可用时默认优雅降级为可读占位，并输出 MERMAID_RENDER_FAILED / FORMULA_RENDER_FAILED 警告。",
+          "hl.c2.strict": "在 export 或 publish-dir 中追加 --strict，可在任意图表或公式渲染失败时硬失败。",
+          "hl.c3.title": "上传前预检门禁（Pre-Upload Gate）",
+          "hl.c3.desc": "publish-dir 与 sync 在上传任何永久微信素材前，先执行完整的 dry-run 门禁校验，避免浪费永久素材配额。",
+          "hl.c4.title": "wechat-pub doctor [--offline] [--json]",
+          "hl.c4.desc": "一键诊断运行环境与网络连通性，输出明确修复建议，全程只读不写入草稿箱。",
+          "wf.kicker": "Agent 闭环工作流",
+          "wf.title": "从内容简报到已核验的正式文章",
+          "wf.desc": "围绕 v1 内容交接契约构建，使上游分析工具、Agent Skill、CLI 与发布后关联形成完整闭环。",
+          "wf.s1.desc": "生成包含 taskId、contentId、写作目标与完成态（preview / export / draft）的结构化简报。",
+          "wf.s2.desc": "Agent Skill 检查运行环境、校验原稿 SHA-256 与配图，并在获得人工明确同意后调用写入命令。",
+          "wf.s3.desc": "执行 export --json、sync --json 或 publish-dir --json，返回带产物摘要与草稿 ID 的版本化回执。",
+          "wf.s4.desc": "人工在微信公众平台审核群发后，通过 wechat-pub link-article 将正式文章链接回填至内容简报。",
+          "footer.license": "由 RbBtSn0w 开发 · ISC 开源协议",
+          "footer.runbooks": "故障排查手册"
+        }
+      };
+
+      let currentLang = "en";
+      const htmlEl = document.documentElement;
+      htmlEl.setAttribute("data-color-mode", "auto");
+
+      function applyLang(lang) {
+        currentLang = lang;
+        htmlEl.setAttribute("lang", lang === "zh" ? "zh-CN" : "en");
+        document.title = lang === "zh"
+          ? "wechat-pub — Local-first、Agent-native 的 Markdown 公众号排版与草稿箱工具"
+          : "wechat-pub — Local-first, Agent-native Markdown to WeChat Drafts";
+
+        const dict = I18N[lang];
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) {
+            el.textContent = dict[key];
+          }
+        });
+
+        document.querySelectorAll(".lang-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
+        });
+      }
+
+      document.querySelectorAll(".lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          applyLang(btn.getAttribute("data-lang"));
+        });
+      });
+
+      // Light / Dark manual toggle
+      const colorBtn = document.getElementById("color-mode-btn");
+      colorBtn.addEventListener("click", () => {
+        const mode = htmlEl.getAttribute("data-color-mode");
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        if (mode === "auto") {
+          htmlEl.setAttribute("data-color-mode", prefersDark ? "light" : "dark");
+        } else {
+          htmlEl.setAttribute("data-color-mode", mode === "dark" ? "light" : "dark");
+        }
+      });
+
+      // Copy buttons
+      function bindCopyButton(btn) {
+        btn.addEventListener("click", async () => {
+          const text = btn.getAttribute("data-copy") || "";
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          btn.classList.add("copied");
+          btn.textContent = I18N[currentLang]["common.copied"];
+          setTimeout(() => {
+            btn.classList.remove("copied");
+            btn.textContent = I18N[currentLang]["common.copy"];
+          }, 1500);
+        });
+      }
+
+      document.querySelectorAll(".copy-btn").forEach(bindCopyButton);
+
+      // Quickstart tabs
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.getAttribute("data-tab");
+          document.querySelectorAll(".tab-btn").forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle("active", active);
+            b.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          document.querySelectorAll(".tab-panel").forEach((panel) => {
+            panel.classList.toggle("active", panel.id === "tab-" + target);
+          });
+        });
+      });
+
+      // Interactive 5-theme showcase
+      const previewArticle = document.getElementById("theme-preview-article");
+      const themeCmdPreview = document.getElementById("theme-cmd-preview");
+      const themeCopyBtn = document.getElementById("theme-copy-btn");
+
+      document.querySelectorAll(".theme-option").forEach((opt) => {
+        opt.addEventListener("click", () => {
+          const theme = opt.getAttribute("data-theme");
+          document.querySelectorAll(".theme-option").forEach((o) => o.classList.remove("active"));
+          opt.classList.add("active");
+
+          previewArticle.className = "preview-article theme-" + theme;
+          const cmd = "wechat-pub export article.md --output preview.html --theme " + theme;
+          themeCmdPreview.textContent = cmd;
+          themeCopyBtn.setAttribute("data-copy", cmd);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
