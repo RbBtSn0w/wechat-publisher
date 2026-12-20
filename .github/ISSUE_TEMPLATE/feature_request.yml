@@ -1,0 +1,37 @@
+name: Feature Request
+description: Propose a new capability, theme, or Agent workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow friction or missing capability does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the CLI flag, output format, theme, or Skill behavior you would like.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Local Preview / Export (--output, --clip)
+        - Themes & Typography
+        - WeChat Draft Box Sync (sync, latest, publish-dir)
+        - AI Agent Skill / JSON Receipts (handoff-v1, --json)
+        - Diagnostics & Tooling (doctor, init, update)
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative designs you considered?
