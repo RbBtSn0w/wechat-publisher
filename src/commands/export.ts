@@ -268,10 +268,16 @@ async function runExport(targetPath: string, options: ExportCommandOptions, repo
         if (report) report.errorCode = 'MEDIA_ERROR';
         throw imageError;
       }
+      const renderFailures: Array<{ code: string; message: string }> = [];
       for (const diagnostic of sdkResult.diagnostics) {
         if (diagnostic.code === 'MERMAID_RENDER_FAILED' || diagnostic.code === 'FORMULA_RENDER_FAILED') {
           log(`⚠️  [${diagnostic.code}] ${diagnostic.message}`);
+          renderFailures.push(diagnostic);
         }
+      }
+      if (options.strict && renderFailures.length > 0) {
+        const codes = [...new Set(renderFailures.map(item => item.code))].join(', ');
+        throw new Error(`Strict export failed due to render errors: ${codes}`);
       }
       baseHtml = sdkResult.html.split(localSchemeMarker).join('local://');
     } finally {
