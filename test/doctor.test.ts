@@ -299,7 +299,7 @@ describe('runDoctor & doctorCommand', () => {
     expect(tokenSpy).toHaveBeenCalledTimes(1);
 
     // 2. 40164 IP whitelist error
-    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError(40164, 'invalid ip'));
+    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError('Get access token', 40164));
     const ipReport = await runDoctor(
       { config: configPath, checkToken: true },
       {
@@ -310,11 +310,12 @@ describe('runDoctor & doctorCommand', () => {
     expect(ipReport.ok).toBe(false);
     const ipTokenCheck = ipReport.checks.find(c => c.id === 'wechat_token');
     expect(ipTokenCheck?.status).toBe('fail');
+    expect(ipTokenCheck?.details?.errcode).toBe(40164);
     expect(ipTokenCheck?.summary).toContain('40164');
     expect(ipTokenCheck?.hint).toContain(WECHAT_IP_WHITELIST_URL);
 
     // 3. 40125 invalid AppSecret error
-    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError(40125, 'invalid appsecret'));
+    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError('Get access token', 40125));
     const secretReport = await runDoctor(
       { config: configPath, checkToken: true },
       {
@@ -325,6 +326,7 @@ describe('runDoctor & doctorCommand', () => {
     expect(secretReport.ok).toBe(false);
     const secretTokenCheck = secretReport.checks.find(c => c.id === 'wechat_token');
     expect(secretTokenCheck?.status).toBe('fail');
+    expect(secretTokenCheck?.details?.errcode).toBe(40125);
     expect(secretTokenCheck?.summary).toContain('40125');
     expect(secretTokenCheck?.hint).toContain('unset WECHAT_APP_SECRET');
     expect(JSON.stringify(secretReport)).not.toContain('wx-test-secret');

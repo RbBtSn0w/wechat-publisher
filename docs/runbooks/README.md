@@ -58,19 +58,30 @@ Read-only WeChat queries retry automatically, whereas remote write operations (c
 **Do not blindly re-run `sync` or `publish-dir` before verifying the Draft Box.**
 
 - **For `sync` with `--content-id` (bound drafts)**:
-  Run read-only reconciliation against the recorded binding:
+  If the uncertain operation is at the **draft** stage, run read-only reconciliation against the recorded binding:
   ```bash
   wechat-pub sync <post-path> --content-id <id> --reconcile
   ```
-- **For `publish-dir` batches**:
+  *(Note: Bound `sync --reconcile` is blocked when asset uploads are pending/unknown. Inspect uploaded materials in **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** separately rather than using draft reconciliation for `assets`-stage failures.)*
+- **For `publish-dir` runs**:
+  If the failure occurred during **asset upload** (`stage: assets`), `--reconcile-item` rejects the item—inspect account materials in **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** separately.
+  For **draft**-stage uncertain items:
   1. Check the WeChat Draft Box for the uncertain item's `media_id`.
-  2. Reconcile the specific directory with read-only verification using the checkpoint directory (preserve `--all` if the original batch used `--all`, and keep any original `--config` and `--strict` flags so the checkpoint fingerprint matches):
+  2. Reconcile the specific directory with read-only verification using the checkpoint directory. Keep the exact selection and option flags from the original run (`--all`, `--config`, `--strict`) so the checkpoint fingerprint matches:
      ```bash
+     # Original run used --all (multi-directory batch):
      wechat-pub publish-dir <batch-dir> --all --checkpoint <checkpoint-dir> --reconcile-item <item-dir> --media-id <media-id>
+
+     # Original run did NOT use --all (single directory):
+     wechat-pub publish-dir <draft-dir> --checkpoint <checkpoint-dir> --reconcile-item <item-dir> --media-id <media-id>
      ```
-  3. Once reconciled, continue remaining items with `--resume` (again preserving `--all`, `--config`, and `--strict` from the original run):
+  3. Once reconciled, continue remaining items with `--resume` (again matching the original `--all`, `--config`, and `--strict` flags):
      ```bash
+     # Original run used --all (multi-directory batch):
      wechat-pub publish-dir <batch-dir> --all --checkpoint <checkpoint-dir> --resume
+
+     # Original run did NOT use --all (single directory):
+     wechat-pub publish-dir <draft-dir> --checkpoint <checkpoint-dir> --resume
      ```
 - **For `latest` or unbound `sync`**:
   `latest` halts the current batch on `WRITE_RESULT_UNKNOWN`. Check the Draft Box in **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** (or run `wechat-pub list 10`) to confirm whether the draft was created/updated before retrying.
@@ -80,7 +91,8 @@ Read-only WeChat queries retry automatically, whereas remote write operations (c
 ## 4. Kroki / Mermaid Degradation (`MERMAID_RENDER_FAILED`)
 
 ### Symptom
-- `stderr` logs `MERMAID_RENDER_FAILED` warnings during `export` or `sync`, or `FORMULA_RENDER_FAILED` warnings during `export`.
+- `export` logs `MERMAID_RENDER_FAILED` / `FORMULA_RENDER_FAILED` warnings to `stdout` in normal mode, or to `stderr` when `--json` is passed.
+- `sync` records `MERMAID_RENDER_DEGRADED` warnings in diagnostics when Mermaid rendering degrades.
 - Uncached Mermaid diagrams render as fallback code/placeholder blocks instead of images.
 - `export --strict` fails with a non-zero exit code on Mermaid or formula render failures.
 

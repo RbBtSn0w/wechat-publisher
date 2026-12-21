@@ -17,7 +17,7 @@ try {
   const expectedSdk = verifyMarkdownDependency(process.cwd());
   const files = run('tar', ['-tzf', tarball]).trim().split('\n').map(file => file.replace(/^package\//, '')).filter(file => file && !file.endsWith('/'));
   if (!files.includes('dist/src/index.js') || !files.includes('dist/bin/wechat-pub.js')) throw new Error('Package entrypoints are missing.');
-  if (files.some(file => !/^(?:dist\/|templates\/|skills\/|docs\/|README(?:\.[a-zA-Z0-9_-]+)?(?:\.md)?$|LICENSE(?:\..*)?$|package\.json$)/.test(file))) throw new Error('Unexpected package payload.');
+  if (files.some(file => !/^(?:dist\/|templates\/|skills\/|docs\/|README(?:\.en)?\.md$|LICENSE(?:\..*)?$|package\.json$)/.test(file))) throw new Error('Unexpected package payload.');
   const install = path.join(temporary, 'install');
   fs.mkdirSync(install);
   fs.writeFileSync(path.join(install, 'package.json'), '{"private":true}');
