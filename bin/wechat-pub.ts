@@ -13,6 +13,7 @@ import { publishDirCommand } from '../src/commands/publish-dir';
 import { exportCommand, exportResult } from '../src/commands/export';
 import { updateCommand } from '../src/commands/update';
 import { linkArticleCommand } from '../src/commands/link-article';
+import { doctorCommand } from '../src/commands/doctor';
 import { formatErrorWithHints } from '../src/lib/error-hints';
 
 async function runCommand(action: () => Promise<void>): Promise<void> {
@@ -59,6 +60,7 @@ Example Usage:
   $ wechat-pub list 10
   $ wechat-pub export _posts/2024-03-06-hello.md --clip
   $ wechat-pub publish-dir ./wechat-drafts/my-draft
+  $ wechat-pub doctor
   $ wechat-pub update
   $ wechat-pub update --beta
   $ wechat-pub update --dev
@@ -185,6 +187,17 @@ program
   .option('--analysis-destination <url>', 'Optional HTTPS destination to continue analysis')
   .action(async (briefPath, options) => {
     await linkArticleCommand(briefPath, options);
+  });
+
+program
+  .command('doctor')
+  .description('Diagnose environment, credentials, cache directories, and network connectivity')
+  .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
+  .option('--json', 'Output machine-readable JSON diagnostics')
+  .option('--offline', 'Skip network probes (egress IP, WeChat API, Kroki)')
+  .option('--check-token', 'Request a live /cgi-bin/token to verify credentials (invalidates previously issued tokens for the same AppID)')
+  .action(async options => {
+    await runCommand(() => doctorCommand(options));
   });
 
 program

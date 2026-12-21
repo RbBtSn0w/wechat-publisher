@@ -2,16 +2,13 @@
 
 This document serves as the shared, authoritative constitution for all AI agents (Antigravity, GitHub Copilot Workspace, Cursor, Claude Code, etc.) operating in the `@rbbtsn0w/wechat-publisher` repository.
 
-All agents MUST adhere to the principles, boundaries, and workflows defined herein without exception.
-
 ---
 
 ## 1. Core Constitutional Principles
 
-### Law 1: Zero Autonomous Merging (Human-in-the-Loop Gate)
-- **Autonomous merge operations are strictly prohibited**: Agents MUST NEVER execute `gh pr merge`, `git merge`, or auto-merge on `main` or `develop`.
-- **Merge authority belongs exclusively to human maintainers**: The autonomous boundary of any agent ends once a Pull Request is opened and its CI checks complete.
-- **Mandatory Halt**: After opening a PR and verifying that CI has started or completed, the agent must HALT, output the PR link and status, and hand over control to the human developer.
+### Law 1: Maintainer-only merges
+- Only human maintainers may merge. Do not run `gh pr merge`, `git merge`, or enable auto-merge on `main` or `develop`.
+- Report the PR link and actual CI status. Complete the requested checks and review follow-up within the authorized scope. Hand off the merge and list any remaining blockers.
 
 ### Law 2: Code Review Accountability
 - **Review comments cannot be ignored**: Agents must never merge over or ignore unresolved review comments—whether authored by human reviewers or automated review bots (e.g., Copilot Code Review).
@@ -20,7 +17,7 @@ All agents MUST adhere to the principles, boundaries, and workflows defined here
 ### Law 3: Truthful Evidence & Zero Speculation
 - **Evidence-backed claims only**: Never report a test, lint, or build as "passed" or "verified" without actually running the command and inspecting the zero exit code.
 - **Evidence ladder**:
-  1. *Inspected & Planned*: Read-only probing complete; proposal presented; execution halted awaiting approval.
+  1. *Inspected & Planned*: Report findings and the proposal. Wait when the user requested a draft or the next action needs authorization.
   2. *Locally Verified*: `npm run lint`, `npm test`, and `npm run build` executed and passed cleanly on the working branch.
   3. *PR Verified*: Reviewed PR targeting `main` with required CI checks passing.
   4. *Production Verified*: Changes merged by a human into `main` and verified on live workflows.
@@ -45,7 +42,7 @@ All agents MUST adhere to the principles, boundaries, and workflows defined here
 - **Streaming Subprocess Payloads**: When passing arbitrary-length content (e.g. HTML payloads to clipboard utilities via `osascript`), always stream via `stdin` rather than CLI arguments (`-e`) to prevent OS `ARG_MAX` buffer overflow.
 
 ### Local Pre-Flight Checklist
-Before committing or proposing any code changes, agents MUST run:
+Run the following checks before committing code or declaring it locally verified. For a proposal without code changes, identify the checks that would apply.
 ```bash
 # 1. Typecheck and linting (must report 0 errors)
 npm run lint

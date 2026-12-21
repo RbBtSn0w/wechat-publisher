@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { copyRichTextToClipboard } from '../src/lib/clipboard';
-import { MermaidRenderer as SdkMermaidRenderer } from '@rbbtsn0w/wechat-markdown';
+import {
+  FormulaRenderer as SdkFormulaRenderer,
+  MermaidRenderer as SdkMermaidRenderer,
+} from '@rbbtsn0w/wechat-markdown';
+import { MermaidRenderer } from '../src/lib/mermaid-renderer';
 
 vi.mock('../src/lib/clipboard', () => ({
   copyRichTextToClipboard: vi.fn(async () => ({ success: true, platform: 'darwin' })),
@@ -611,6 +615,61 @@ title: Todo Post
 
     await expect(exportCommand(source, { output })).rejects.toThrow();
     expect(fs.existsSync(output)).toBe(false);
+  });
+
+  it('fails in --strict mode when MERMAID_RENDER_FAILED occurs while preserving non-strict warnings', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    vi.spyOn(MermaidRenderer.prototype, 'renderToImage').mockRejectedValue(
+      new Error('Kroki unavailable'),
+    );
+
+    const source = path.join(cwdDir, 'mermaid-fail.md');
+    fs.writeFileSync(source, 'Diagram:\n\n```mermaid\nflowchart LR\n  A --> B\n```\n');
+
+    const warnOutput = path.join(cwdDir, 'warn.html');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await exportCommand(source, { output: warnOutput });
+    expect(fs.existsSync(warnOutput)).toBe(true);
+    expect(logSpy.mock.calls.some(args => String(args[0]).includes('MERMAID_RENDER_FAILED'))).toBe(true);
+
+    const strictOutput = path.join(cwdDir, 'strict.html');
+    await expect(exportCommand(source, { output: strictOutput, strict: true })).rejects.toThrow(
+      /MERMAID_RENDER_FAILED/,
+    );
+    expect(fs.existsSync(strictOutput)).toBe(false);
+
+    const receipt = await exportResult(source, { output: strictOutput, strict: true });
+    expect(receipt.status).toBe('failed');
+    expect(receipt.artifact).toBeNull();
+    expect(receipt.diagnostics.some(d => d.code === 'RENDER_ERROR')).toBe(true);
+  });
+
+  it('fails in --strict mode when FORMULA_RENDER_FAILED occurs while preserving non-strict warnings', async () => {
+    const cwdDir = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(cwdDir);
+    vi.spyOn(process, 'cwd').mockReturnValue(cwdDir);
+
+    vi.spyOn(SdkFormulaRenderer.prototype, 'renderToImage').mockRejectedValue(
+      new Error('Formula render failed'),
+    );
+
+    const source = path.join(cwdDir, 'formula-fail.md');
+    fs.writeFileSync(source, 'Formula:\n\n$$\nE = mc^2\n$$\n');
+
+    const warnOutput = path.join(cwdDir, 'warn.html');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await exportCommand(source, { output: warnOutput });
+    expect(fs.existsSync(warnOutput)).toBe(true);
+    expect(logSpy.mock.calls.some(args => String(args[0]).includes('FORMULA_RENDER_FAILED'))).toBe(true);
+
+    const strictOutput = path.join(cwdDir, 'strict.html');
+    await expect(exportCommand(source, { output: strictOutput, strict: true })).rejects.toThrow(
+      /FORMULA_RENDER_FAILED/,
+    );
+    expect(fs.existsSync(strictOutput)).toBe(false);
   });
 });
 

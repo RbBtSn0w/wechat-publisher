@@ -1,7 +1,7 @@
 {
   "name": "@rbbtsn0w/wechat-publisher",
   "version": "1.4.0-beta.1",
-  "description": "WeChat Post Publisher CLI",
+  "description": "Local-first, Agent-native CLI to preview Markdown & sync drafts to WeChat Official Accounts (Mermaid, LaTeX, batch dir, Skills).",
   "main": "dist/src/index.js",
   "bin": {
     "wechat-pub": "dist/bin/wechat-pub.js"
@@ -28,7 +28,23 @@
     "test:package": "node scripts/package-smoke.mjs",
     "check:dependencies": "node scripts/check-markdown-dependency.mjs"
   },
-  "keywords": [],
+  "keywords": [
+    "wechat",
+    "weixin",
+    "wechat-official-account",
+    "markdown",
+    "cli",
+    "mermaid",
+    "latex",
+    "ai-agent",
+    "codex-skill",
+    "claude-skill",
+    "mcp",
+    "jekyll",
+    "hugo",
+    "obsidian",
+    "rich-text"
+  ],
   "author": "RbBtSn0w",
   "license": "ISC",
   "dependencies": {

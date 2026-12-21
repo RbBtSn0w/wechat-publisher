@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting Runbooks (40164 / 40125 / Kroki / Reconcile)
+    url: https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/runbooks/README.md
+    about: Check solutions for IP whitelist, env shadowing, WRITE_RESULT_UNKNOWN, and Mermaid rendering issues.
+  - name: Release Train & Packaging Docs
+    url: https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/release-train.md
+    about: Information about release channels, verification, and packaging.

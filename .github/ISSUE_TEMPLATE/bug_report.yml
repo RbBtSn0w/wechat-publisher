@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a CLI, rendering, or WeChat Draft Box sync issue
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please check the [Troubleshooting Runbooks](https://github.com/RbBtSn0w/wechat-publisher/blob/main/docs/runbooks/README.md) first for common errors (`40164`, `40125`, `WRITE_RESULT_UNKNOWN`, Kroki offline).
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: e.g. Running `wechat-pub export post.md --output preview.html` failed with...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Command & Steps to Reproduce
+      description: Exact command run (redact any WECHAT_APP_ID / WECHAT_APP_SECRET values!).
+      placeholder: |
+        1. Run `wechat-pub ...`
+        2. Observe error...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Environment & `wechat-pub doctor` Output
+      description: Paste the output of `node -v`, `wechat-pub -V`, and `wechat-pub doctor` (if available).
+      render: text
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: node_version
+    attributes:
+      label: Node.js Version
+      description: Requires Node.js >= 22.14.0
+      placeholder: "v22.14.0"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
