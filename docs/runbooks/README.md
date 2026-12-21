@@ -1,6 +1,6 @@
 # Troubleshooting Runbooks
 
-Operational runbooks for `@rbbtsn0w/wechat-publisher`. Run `wechat-pub doctor` first to diagnose Node.js version, `.env` shadowing, XDG directory permissions, egress IP, WeChat token health, and Kroki reachability.
+Operational runbooks for `@rbbtsn0w/wechat-publisher`. Run `wechat-pub doctor` first to diagnose Node.js version, `.env` shadowing, XDG directory permissions, egress IP, and Kroki reachability. Pass `--check-token` only when you explicitly want to test WeChat credentials (note: requesting a new `/cgi-bin/token` invalidates previously issued tokens for the same AppID).
 
 ---
 
@@ -22,7 +22,7 @@ WeChat Official Account API rejects `access_token` requests from any public egre
 2. Open the WeChat Official Account Platform (**[mp.weixin.qq.com](https://mp.weixin.qq.com/)**):
    - Go to **Settings & Development (设置与开发)** → **Basic Configuration (基本配置)** → **IP Whitelist (IP白名单)**.
    - Add the detected public IPv4 address and save.
-3. Re-run `wechat-pub doctor` to confirm the read-only token check passes before retrying `sync`.
+3. Re-run `wechat-pub doctor --check-token` to verify `/cgi-bin/token` succeeds before retrying `sync`. *(Note: requesting a new token invalidates previously issued tokens for the same AppID.)*
 
 ---
 
@@ -37,12 +37,12 @@ API calls fail with `40125` (`invalid appsecret`), even though `.env` contains t
 
 ### Resolution
 1. Run `wechat-pub doctor` to check whether `process.env` is shadowing `.env`.
-2. Clear shadowed variables in the current shell and re-test:
+2. Clear shadowed variables in the current shell and re-test (add `--check-token` if you want to verify credentials against `/cgi-bin/token`, noting that it invalidates previously issued tokens for the same AppID):
    ```bash
-   unset WECHAT_APP_ID WECHAT_APP_SECRET
-   wechat-pub doctor
+   unset WECHAT_APP_ID WECHAT_APP_SECRET APP_ID APP_SECRET
+   wechat-pub doctor --check-token
    ```
-3. If `40125` persists after clearing shell variables, log in to **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** → **Basic Configuration**, verify `AppID`, reset/copy `AppSecret` if needed, update `.env`, and re-run `wechat-pub doctor`.
+3. If `40125` persists after clearing shell variables, log in to **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** → **Basic Configuration**, verify `AppID`, reset/copy `AppSecret` if needed, update `.env`, and re-run `wechat-pub doctor --check-token`.
 
 ---
 
@@ -64,28 +64,29 @@ Read-only WeChat queries retry automatically, whereas remote write operations (c
   ```
 - **For `publish-dir` batches**:
   1. Check the WeChat Draft Box for the uncertain item's `media_id`.
-  2. Reconcile the specific directory with read-only verification using the checkpoint directory:
+  2. Reconcile the specific directory with read-only verification using the checkpoint directory (preserve `--all` if the original batch used `--all`, and keep any original `--config` and `--strict` flags so the checkpoint fingerprint matches):
      ```bash
-     wechat-pub publish-dir <batch-dir> --checkpoint <checkpoint-dir> --reconcile-item <item-dir> --media-id <media-id>
+     wechat-pub publish-dir <batch-dir> --all --checkpoint <checkpoint-dir> --reconcile-item <item-dir> --media-id <media-id>
      ```
-  3. Once reconciled, continue remaining items with `--resume`:
+  3. Once reconciled, continue remaining items with `--resume` (again preserving `--all`, `--config`, and `--strict` from the original run):
      ```bash
-     wechat-pub publish-dir <batch-dir> --checkpoint <checkpoint-dir> --resume
+     wechat-pub publish-dir <batch-dir> --all --checkpoint <checkpoint-dir> --resume
      ```
 - **For `latest` or unbound `sync`**:
   `latest` halts the current batch on `WRITE_RESULT_UNKNOWN`. Check the Draft Box in **[mp.weixin.qq.com](https://mp.weixin.qq.com/)** (or run `wechat-pub list 10`) to confirm whether the draft was created/updated before retrying.
 
 ---
 
-## 4. Kroki / Mermaid & Formula Degradation (`MERMAID_RENDER_FAILED`)
+## 4. Kroki / Mermaid Degradation (`MERMAID_RENDER_FAILED`)
 
 ### Symptom
-- `stderr` logs `MERMAID_RENDER_FAILED` or `FORMULA_RENDER_FAILED` warnings during `export` or `sync`.
-- Mermaid diagrams or LaTeX formulas render as fallback code/placeholder blocks instead of images.
-- `export --strict` fails with a non-zero exit code.
+- `stderr` logs `MERMAID_RENDER_FAILED` warnings during `export` or `sync`, or `FORMULA_RENDER_FAILED` warnings during `export`.
+- Uncached Mermaid diagrams render as fallback code/placeholder blocks instead of images.
+- `export --strict` fails with a non-zero exit code on Mermaid or formula render failures.
 
 ### Cause
-Mermaid diagrams and LaTeX formulas are rendered via Kroki when not already cached. Offline environments, corporate firewalls, or temporary Kroki unavailability trigger graceful degradation in normal mode, or hard failure under `export --strict`.
+- **Mermaid diagrams** are rendered via remote Kroki (`https://kroki.io`) when not already cached. Offline environments, corporate firewalls, or temporary Kroki unavailability trigger graceful degradation in normal mode, or hard failure under `export --strict`.
+- **LaTeX formulas** are rendered locally by `@rbbtsn0w/wechat-markdown` (MathJax + `sharp`) and do **not** use Kroki or the network. On a local formula render error, `export` warns with `FORMULA_RENDER_FAILED` (or fails under `export --strict`), whereas `sync` aborts the post.
 
 ### Cache Locations (XDG)
 - **`sync` / `latest`**: Stores rendered Mermaid images in the XDG cache directory:

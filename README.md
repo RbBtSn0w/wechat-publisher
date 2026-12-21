@@ -6,7 +6,7 @@
 
 无需微信 AppID 即可在本地生成高保真公众号排版预览（支持 Mermaid 图表、LaTeX 公式、本地图片内联）；需要入库时，通过预检与安全边界将文章**仅同步至微信公众号草稿箱**（绝不自动群发或发布）。
 
-- **本地预览零凭证**：`export --output` 与 macOS 专属 `--clip` 完全在本地运行，无需 `WECHAT_APP_ID` / `WECHAT_APP_SECRET`。
+- **预览导出零凭证**：`export --output` 与 macOS 专属 `--clip` 无需 `WECHAT_APP_ID` / `WECHAT_APP_SECRET`；Markdown、本地图片与 LaTeX 公式均在本地渲染（未缓存的 Mermaid 图表会请求远程 `kroki.io`）。
 - **只写草稿箱，不自动发布**：`sync`、`latest`、`publish-dir` 仅创建或更新微信草稿箱内容，最终审核与群发完全由人工在微信公众平台完成。
 - **Agent 原生集成**：内置 [`skills/wechat-publish-markdown`](skills/wechat-publish-markdown/SKILL.md) Skill、结构化 `--json` 回执与 [v1 内容交接契约](docs/handoff-v1.md)。
 
@@ -43,10 +43,11 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --clip
 当需要将文章写入微信公众号草稿箱时，按以下顺序初始化、诊断并同步：
 
 ```bash
-# 1. 在博客根目录初始化 wechat.config.yml 与 .env（自动将 .env 加入 .gitignore）
+# 1. 在博客根目录初始化 wechat.config.yml 与 .env（若已存在 .gitignore，会自动追加 .env；不存在请手动创建并忽略 .env）
 npx --yes @rbbtsn0w/wechat-publisher@latest init
 
-# 2. 诊断 Node 版本、.env 变量覆盖、XDG 缓存可写性、出口 IP 白名单、Token 与 Kroki 连通性
+# 2. 诊断 Node 版本、.env 变量覆盖、XDG 缓存可写性、出口 IP 与 Kroki 连通性
+#    （默认不请求 /cgi-bin/token；如需实测凭证请显式加 --check-token，注意这会使同 AppID 旧 token 失效）
 npx --yes @rbbtsn0w/wechat-publisher@latest doctor
 
 # 3. 本地预检（不调用微信写入 API，可输出本地调试 HTML）
@@ -66,7 +67,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"
 
 | 主题名称 (`--theme` / `style`) | 适用场景与视觉风格 | 说明 |
 | :--- | :--- | :--- |
-| `wechat-publisher-legacy` | 经典技术博客风（默认） | 向后兼容默认主题；`default`、`tech` 或未识别值均回退至此主题 |
+| `wechat-publisher-legacy` | 经典技术博客风（默认） | 向后兼容默认主题；在 `wechat.config.yml` 的 `style` 中，`default`、`tech` 或未识别值均回退至此主题（`export --theme` 会直接透传给 SDK） |
 | `apple` | Apple 极简阅读风 | 克制留白、清晰层级与现代系统字体排版 |
 | `grace` | 优雅长文与专栏风 | 柔和衬线与舒适行距，适合深度阅读与随笔 |
 | `geek` | 极客与工程文档风 | 高对比代码块与紧凑结构，适合技术教程与命令行输出 |
@@ -79,7 +80,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"
 - **高保真公众号排版**：基于 `@rbbtsn0w/wechat-markdown` 进行 GFM 渲染与 CSS 内联化（Juice），自动修复微信编辑器列表多余黑点问题，并将站内相对链接与外链转换为符合微信规范的样式或文末脚注。
 - **媒体与图表管道**：
   - 本地图片自动验证真实内容：导出时内联为 Base64 `data:` URI；同步草稿时上传至微信 CDN 并替换路径。
-  - **Mermaid 与 LaTeX 公式**：自动渲染 Mermaid 代码块及行内/块级公式为静态图片；Kroki 不可用时默认降级为可读占位并输出 `MERMAID_RENDER_FAILED` / `FORMULA_RENDER_FAILED` 警告（`export --strict` 下硬失败）。
+  - **Mermaid 与 LaTeX 公式**：Mermaid 代码块通过远程 Kroki（`kroki.io`）渲染，LaTeX 公式通过本地 MathJax + `sharp` 渲染为静态图片。Kroki 不可用时 Mermaid 降级为可读占位并输出 `MERMAID_RENDER_FAILED` 警告；`export` 在公式本地渲染失败时输出 `FORMULA_RENDER_FAILED`（`export --strict` 下两者均硬失败；`sync` 遇公式错误会中止该篇）。
 - **安全写入与防重边界**：
   - **预检先行**：`publish-dir` 与 `sync` 在上传任何永久素材前完成本地门禁预检（标题、作者、摘要、字节限制、HTML 安全标签、代码围栏感知的占位符扫描）。
   - **单次写入语义**：查询可重试，草稿创建/更新与素材上传仅尝试一次；若网络异常触发 `WRITE_RESULT_UNKNOWN`，可通过 `--reconcile` 只读核对后再继续。
@@ -104,7 +105,7 @@ npm install --global --prefix "$HOME/.local" @rbbtsn0w/wechat-publisher
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `wechat-pub doctor [--offline] [--json]` | 一键检查 Node 版本、`.env` 覆盖、XDG 目录、公网 IP、微信 Token 与 Kroki 连通性 |
+| `wechat-pub doctor [--offline] [--json] [--check-token]` | 一键检查 Node 版本、`.env` 覆盖、XDG 目录、公网 IP 与 Kroki 连通性（加 `--check-token` 才请求 `/cgi-bin/token` 实测凭证） |
 | `wechat-pub export <target> --output <file.html> [--theme <name>] [--strict]` | 导出独立本地 HTML 预览（支持 Markdown 与草稿目录） |
 | `wechat-pub export <target> --clip [--theme <name>]` | 复制富文本 HTML 到剪贴板（仅 macOS） |
 | `wechat-pub init [--draft news\|newspic --output <dir>]` | 初始化项目配置（`wechat.config.yml` + `.env`）或生成 `publish-dir` 图文目录模板 |

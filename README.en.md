@@ -6,7 +6,7 @@
 
 Render high-fidelity WeChat Official Account previews locally with **no WeChat AppID required** (supporting Mermaid diagrams, LaTeX math, and inlined local images). When ready to publish, run preflight checks and sync safely to the **WeChat Draft Box only**—never auto-publishing to live followers.
 
-- **No WeChat AppID needed for local preview**: `export --output` and macOS-only `--clip` run 100% locally without `WECHAT_APP_ID` or `WECHAT_APP_SECRET`.
+- **No WeChat AppID needed for preview**: `export --output` and macOS-only `--clip` run without `WECHAT_APP_ID` or `WECHAT_APP_SECRET`. Markdown, local images, and LaTeX formulas render locally; uncached Mermaid diagrams request `kroki.io`.
 - **Draft Box sync only**: `sync`, `latest`, and `publish-dir` create or update drafts in the WeChat Draft Box; final review and publishing remain human-controlled in WeChat MP.
 - **Agent-native workflow**: Ships with [`skills/wechat-publish-markdown`](skills/wechat-publish-markdown/SKILL.md), versioned `--json` receipts, and the [v1 handoff contract](docs/handoff-v1.md).
 
@@ -43,10 +43,11 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --clip
 When you are ready to sync articles into your WeChat Official Account Draft Box:
 
 ```bash
-# 1. Initialize wechat.config.yml and .env (adds .env to .gitignore automatically)
+# 1. Initialize wechat.config.yml and .env (appends .env to an existing .gitignore; create one if absent)
 npx --yes @rbbtsn0w/wechat-publisher@latest init
 
-# 2. Run diagnostics: Node version, .env shadowing, XDG cache, egress IP, token & Kroki
+# 2. Run diagnostics: Node version, .env shadowing, XDG cache, egress IP & Kroki
+#    (Pass --check-token to test /cgi-bin/token live; note that issuing a new token invalidates prior tokens for the same AppID)
 npx --yes @rbbtsn0w/wechat-publisher@latest doctor
 
 # 3. Preflight locally without calling WeChat write APIs
@@ -66,7 +67,7 @@ Select a theme via `--theme <name>` (for `export`) or `style: <name>` in `wechat
 
 | Theme (`--theme` / `style`) | Style & Best For | Notes |
 | :--- | :--- | :--- |
-| `wechat-publisher-legacy` | Classic tech blog (default) | Backward-compatible default; `default`, `tech`, and unknown values resolve here |
+| `wechat-publisher-legacy` | Classic tech blog (default) | Backward-compatible default; in `wechat.config.yml` `style`, `default`, `tech`, and unknown values resolve here (`export --theme` passes values directly to the SDK) |
 | `apple` | Apple-inspired minimalism | Clean whitespace, clear hierarchy, and modern system typography |
 | `grace` | Editorial & long-form essays | Soft serif styling and comfortable line height for deep reading |
 | `geek` | Geek & engineering docs | High-contrast code blocks and compact layout for tutorials and CLI output |
@@ -79,7 +80,7 @@ Select a theme via `--theme <name>` (for `export`) or `style: <name>` in `wechat
 - **High-Fidelity WeChat Formatting**: Powered by `@rbbtsn0w/wechat-markdown` with Juice CSS inlining, list-item `<br>` cleanup (eliminating phantom bullets in the WeChat editor), and automatic relative/external link handling.
 - **Media & Diagram Pipeline**:
   - Local images are validated by magic bytes: inlined as Base64 `data:` URIs on `export`, or uploaded to WeChat CDN on `sync`.
-  - **Mermaid & LaTeX Math**: Automatically renders Mermaid blocks and inline/block LaTeX formulas to images. Degrades gracefully to readable placeholders with `MERMAID_RENDER_FAILED` / `FORMULA_RENDER_FAILED` warnings if Kroki is unreachable (or fails hard with `export --strict`).
+  - **Mermaid & LaTeX Math**: Mermaid blocks render via remote Kroki (`kroki.io`), while inline/block LaTeX formulas render locally via MathJax + `sharp`. If Kroki is unreachable, Mermaid degrades gracefully to readable placeholders with `MERMAID_RENDER_FAILED` warnings; on local formula errors, `export` emits `FORMULA_RENDER_FAILED` (both fail hard under `export --strict`; `sync` aborts on formula errors).
 - **Safe Write & Preflight Boundaries**:
   - **Pre-Upload Preflight Gate**: `publish-dir` and `sync` validate limits, cover images, HTML safety, and code-fence-aware placeholders *before* uploading any permanent WeChat assets.
   - **Single-Attempt Writes**: Read queries retry, while draft writes and media uploads execute at most once. If a network error yields `WRITE_RESULT_UNKNOWN`, verify via `--reconcile` before retrying.
@@ -104,7 +105,7 @@ If your global npm prefix is writable, you can also run `npm install -g @rbbtsn0
 
 | Command | Description |
 | :--- | :--- |
-| `wechat-pub doctor [--offline] [--json]` | Check Node version, `.env` shadowing, XDG dirs, egress IP, WeChat token, and Kroki reachability |
+| `wechat-pub doctor [--offline] [--json] [--check-token]` | Check Node version, `.env` shadowing, XDG dirs, egress IP, and Kroki reachability (pass `--check-token` to test `/cgi-bin/token` live) |
 | `wechat-pub export <target> --output <file.html> [--theme <name>] [--strict]` | Export standalone UTF-8 HTML preview (supports Markdown files and draft directories) |
 | `wechat-pub export <target> --clip [--theme <name>]` | Copy rich-text HTML to system clipboard (macOS only) |
 | `wechat-pub init [--draft news\|newspic --output <dir>]` | Initialize `wechat.config.yml` + `.env` or scaffold a `publish-dir` draft directory |

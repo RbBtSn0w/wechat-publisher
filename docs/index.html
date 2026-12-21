@@ -1239,9 +1239,9 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --clip
 npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "preview.html" --strict</pre>
             </div>
             <div class="callout-box">
-              <h3 data-i18n="qs.b.title">100% Local. Zero Credentials.</h3>
+              <h3 data-i18n="qs.b.title">Zero Credentials. Mostly Local.</h3>
               <ul>
-                <li data-i18n="qs.b.li1">Runs without <code>WECHAT_APP_ID</code> or <code>WECHAT_APP_SECRET</code>.</li>
+                <li data-i18n="qs.b.li1">Runs without <code>WECHAT_APP_ID</code> or <code>WECHAT_APP_SECRET</code> (Markdown, local images, and LaTeX render locally; uncached Mermaid diagrams use <code>kroki.io</code>).</li>
                 <li data-i18n="qs.b.li2"><code>--output</code> produces a portable, self-contained HTML file with local media inlined as Base64 <code>data:</code> URIs.</li>
                 <li data-i18n="qs.b.li3"><code>--clip</code> streams rich-text HTML via <code>stdin</code> to macOS <code>osascript</code> pasteboard (use <code>--output</code> on Linux/Windows).</li>
               </ul>
@@ -1257,10 +1257,10 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output 
                 <span>Init → Doctor → Dry-Run → Draft Sync</span>
                 <button type="button" class="copy-btn" data-copy='npx --yes @rbbtsn0w/wechat-publisher@latest doctor && npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md" --dry-run' data-i18n="common.copy">Copy</button>
               </div>
-              <pre><span class="code-comment"># 1. Initialize wechat.config.yml &amp; .env (auto-adds .env to .gitignore)</span>
+              <pre><span class="code-comment"># 1. Initialize wechat.config.yml &amp; .env (appends to existing .gitignore)</span>
 npx --yes @rbbtsn0w/wechat-publisher@latest init
 
-<span class="code-comment"># 2. Diagnostics: Node, .env shadowing, XDG, IP, token &amp; Kroki</span>
+<span class="code-comment"># 2. Diagnostics: Node, .env shadowing, XDG, IP &amp; Kroki</span>
 npx --yes @rbbtsn0w/wechat-publisher@latest doctor
 
 <span class="code-comment"># 3. Local preflight without calling WeChat write APIs</span>
@@ -1298,7 +1298,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
                 <span class="theme-name-code">wechat-publisher-legacy</span>
                 <span class="theme-swatch" style="background:#07c160"></span>
               </div>
-              <div class="theme-desc" data-i18n="themes.legacy.desc">Classic tech blog (default). Backward-compatible default; default, tech, and unknown values resolve here.</div>
+              <div class="theme-desc" data-i18n="themes.legacy.desc">Classic tech blog (default). In wechat.config.yml style, default, tech, and unknown values resolve here (export --theme passes values directly to the SDK).</div>
             </button>
             <button type="button" class="theme-option" data-theme="apple">
               <div class="theme-option-top">
@@ -1338,16 +1338,16 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
             <div class="preview-canvas">
               <article class="preview-article theme-wechat-publisher-legacy" id="theme-preview-article">
                 <h3 class="pv-h1" data-i18n="preview.h1">Local-first WeChat Publishing Architecture</h3>
-                <p class="pv-p" data-i18n="preview.p1">
-                  Run <code class="pv-inline-code">wechat-pub export</code> to inline CSS with Juice and validate local assets before touching <strong class="pv-strong">WeChat Draft Box</strong> APIs.
+                <p class="pv-p">
+                  <span data-i18n="preview.p1.a">Run </span><code class="pv-inline-code">wechat-pub export</code><span data-i18n="preview.p1.b"> to inline CSS with Juice and validate local assets before touching </span><strong class="pv-strong" data-i18n="preview.p1.strong">WeChat Draft Box</strong><span data-i18n="preview.p1.c"> APIs.</span>
                 </p>
                 <h4 class="pv-h2" data-i18n="preview.h2">Why Pre-Upload Preflight Matters</h4>
                 <blockquote class="pv-quote" data-i18n="preview.quote">
                   Permanent media quota should never be spent on a draft that fails title, cover, or placeholder checks.
                 </blockquote>
                 <ul class="pv-ul">
-                  <li data-i18n="preview.li1">Code-fence-aware placeholder scan (<code class="pv-inline-code">[TODO]</code>, <code class="pv-inline-code">local://</code>)</li>
-                  <li data-i18n="preview.li2">Clean <code class="pv-inline-code">&lt;ul&gt;&lt;li&gt;</code> rendering with zero phantom bullets</li>
+                  <li><span data-i18n="preview.li1.a">Code-fence-aware placeholder scan (</span><code class="pv-inline-code">[TODO]</code><span data-i18n="preview.li1.b">, </span><code class="pv-inline-code">local://</code><span data-i18n="preview.li1.c">)</span></li>
+                  <li><span data-i18n="preview.li2.a">Clean </span><code class="pv-inline-code">&lt;ul&gt;&lt;li&gt;</code><span data-i18n="preview.li2.b"> rendering with zero phantom bullets</span></li>
                 </ul>
                 <pre class="pv-pre">wechat-pub sync "_posts/release.md" --dry-run --json</pre>
               </article>
@@ -1399,11 +1399,11 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
             <div class="compare-grid">
               <div class="compare-pane">
                 <span class="compare-label">Resilient Default</span>
-                <span data-i18n="hl.c2.graceful">Graceful fallback with <code>MERMAID_RENDER_FAILED</code> / <code>FORMULA_RENDER_FAILED</code> warnings when Kroki is unreachable.</span>
+                <span data-i18n="hl.c2.graceful">Mermaid uses Kroki (degrades with MERMAID_RENDER_FAILED if unreachable). LaTeX renders locally via MathJax + sharp (export emits FORMULA_RENDER_FAILED on error; sync aborts).</span>
               </div>
               <div class="compare-pane good">
-                <span class="compare-label">Strict CI / Export</span>
-                <span data-i18n="hl.c2.strict">Pass <code>--strict</code> on <code>export</code> or <code>publish-dir</code> to fail fast on any diagram or formula render error.</span>
+                <span class="compare-label">Strict Export</span>
+                <span data-i18n="hl.c2.strict">Pass --strict on export to fail fast on any Mermaid or formula render error.</span>
               </div>
             </div>
           </div>
@@ -1422,14 +1422,14 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
 
           <!-- Card 4: wechat-pub doctor -->
           <div class="feature-card">
-            <h3 data-i18n="hl.c4.title">wechat-pub doctor [--offline] [--json]</h3>
-            <p data-i18n="hl.c4.desc">One-command environment &amp; connectivity diagnostic that reports exact remediation hints without writing any drafts.</p>
+            <h3 data-i18n="hl.c4.title">wechat-pub doctor [--offline] [--json] [--check-token]</h3>
+            <p data-i18n="hl.c4.desc">One-command environment &amp; connectivity diagnostic that reports exact remediation hints without writing any drafts (token probe is opt-in via --check-token).</p>
             <div class="doctor-list">
               <div class="doctor-item"><span class="status-dot"></span>Node.js &gt;= 22.14.0</div>
               <div class="doctor-item"><span class="status-dot"></span>.env shadowing</div>
               <div class="doctor-item"><span class="status-dot"></span>XDG cache &amp; state</div>
               <div class="doctor-item"><span class="status-dot"></span>Public egress IP</div>
-              <div class="doctor-item"><span class="status-dot"></span>WeChat token (RO)</div>
+              <div class="doctor-item"><span class="status-dot"></span>WeChat token (opt-in)</div>
               <div class="doctor-item"><span class="status-dot"></span>Kroki health probe</div>
             </div>
           </div>
@@ -1504,6 +1504,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "nav.workflow": "Agent Loop",
           "common.copy": "Copy",
           "common.copied": "Copied!",
+          "common.copyFailed": "Copy failed",
           "hero.badge": "No WeChat AppID needed for local preview",
           "hero.title": "Local-first, Agent-native Markdown to WeChat Drafts",
           "hero.subtitle": "Render high-fidelity WeChat Official Account previews locally with Mermaid diagrams, LaTeX math, and inlined local images. When ready, run preflight checks and sync safely to the WeChat Draft Box only—never auto-publishing to live followers.",
@@ -1520,8 +1521,8 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "qs.a.desc": "Install the bundled skill into Codex or Claude Code, then ask directly in the same conversation:",
           "qs.a.prompt": "\"Use $wechat-publish-markdown to format that article for WeChat and generate a local preview only.\"",
           "qs.a.note": "The Agent verifies Node.js >= 22.14.0, preserves your manuscript and adjacent assets, and returns a clickable standalone HTML preview—or runs the Draft Box workflow on explicit request.",
-          "qs.b.title": "100% Local. Zero Credentials.",
-          "qs.b.li1": "Runs without WECHAT_APP_ID or WECHAT_APP_SECRET.",
+          "qs.b.title": "Zero Credentials. Mostly Local.",
+          "qs.b.li1": "Runs without WECHAT_APP_ID or WECHAT_APP_SECRET (Markdown, local images, and LaTeX render locally; uncached Mermaid diagrams use kroki.io).",
           "qs.b.li2": "--output produces a portable, self-contained HTML file with local media inlined as Base64 data: URIs.",
           "qs.b.li3": "--clip streams rich-text HTML via stdin to macOS osascript pasteboard (use --output on Linux/Windows).",
           "qs.c.title": "Safe Draft Box Boundaries",
@@ -1531,17 +1532,23 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "themes.kicker": "5 Built-in Themes",
           "themes.title": "Switch typography & hierarchy with one flag",
           "themes.desc": "Pass --theme <name> on export or set style: <name> in wechat.config.yml. Click any theme below to inspect its live WeChat card rendering.",
-          "themes.legacy.desc": "Classic tech blog (default). Backward-compatible default; default, tech, and unknown values resolve here.",
+          "themes.legacy.desc": "Classic tech blog (default). In wechat.config.yml style, default, tech, and unknown values resolve here (export --theme passes values directly to the SDK).",
           "themes.apple.desc": "Apple-inspired minimalism with clean whitespace, clear hierarchy, and SF Pro / PingFang typography.",
           "themes.grace.desc": "Editorial & long-form essays with soft serif styling and comfortable line height for deep reading.",
           "themes.geek.desc": "Geek & engineering docs with high-contrast code blocks and compact layout for tutorials.",
           "themes.modern.desc": "Modern tech publication with crisp geometric headings and accent cards for architecture posts.",
           "preview.h1": "Local-first WeChat Publishing Architecture",
-          "preview.p1": "Run wechat-pub export to inline CSS with Juice and validate local assets before touching WeChat Draft Box APIs.",
+          "preview.p1.a": "Run ",
+          "preview.p1.b": " to inline CSS with Juice and validate local assets before touching ",
+          "preview.p1.strong": "WeChat Draft Box",
+          "preview.p1.c": " APIs.",
           "preview.h2": "Why Pre-Upload Preflight Matters",
           "preview.quote": "Permanent media quota should never be spent on a draft that fails title, cover, or placeholder checks.",
-          "preview.li1": "Code-fence-aware placeholder scan ([TODO], local://)",
-          "preview.li2": "Clean <ul><li> rendering with zero phantom bullets",
+          "preview.li1.a": "Code-fence-aware placeholder scan (",
+          "preview.li1.b": ", ",
+          "preview.li1.c": ")",
+          "preview.li2.a": "Clean ",
+          "preview.li2.b": " rendering with zero phantom bullets",
           "hl.kicker": "Engineering Highlights",
           "hl.title": "Built for WeChat editor quirks & safe automation",
           "hl.desc": "Every command enforces deterministic preflight gates, WeChat-safe HTML normalization, and read-only diagnostics.",
@@ -1551,12 +1558,12 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "hl.after": "After (wechat-pub)",
           "hl.c2.title": "Mermaid Diagrams & LaTeX Math",
           "hl.c2.desc": "Automatically renders Mermaid blocks and inline/block LaTeX formulas into static images (inlined for export, uploaded to WeChat CDN for sync).",
-          "hl.c2.graceful": "Graceful fallback with MERMAID_RENDER_FAILED / FORMULA_RENDER_FAILED warnings when Kroki is unreachable.",
-          "hl.c2.strict": "Pass --strict on export or publish-dir to fail fast on any diagram or formula render error.",
+          "hl.c2.graceful": "Mermaid uses Kroki (degrades with MERMAID_RENDER_FAILED if unreachable). LaTeX renders locally via MathJax + sharp (export emits FORMULA_RENDER_FAILED on error; sync aborts).",
+          "hl.c2.strict": "Pass --strict on export to fail fast on any Mermaid or formula render error.",
           "hl.c3.title": "Pre-Upload Preflight Gate",
           "hl.c3.desc": "publish-dir and sync run full dry-run validation before uploading any permanent WeChat CDN asset, protecting your media quota.",
-          "hl.c4.title": "wechat-pub doctor [--offline] [--json]",
-          "hl.c4.desc": "One-command environment & connectivity diagnostic that reports exact remediation hints without writing any drafts.",
+          "hl.c4.title": "wechat-pub doctor [--offline] [--json] [--check-token]",
+          "hl.c4.desc": "One-command environment & connectivity diagnostic that reports exact remediation hints without writing any drafts (token probe is opt-in via --check-token).",
           "wf.kicker": "Closed-Loop Agent Workflow",
           "wf.title": "From content brief to verified published article",
           "wf.desc": "Designed around the v1 handoff contract so upstream analysis tools, Agent Skills, the CLI, and post-publish association work seamlessly together.",
@@ -1574,6 +1581,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "nav.workflow": "Agent 闭环",
           "common.copy": "复制",
           "common.copied": "已复制",
+          "common.copyFailed": "复制失败",
           "hero.badge": "本地预览无需微信 AppID",
           "hero.title": "Local-first、Agent-native 的 Markdown 到微信公众号排版与草稿箱同步工具",
           "hero.subtitle": "无需微信 AppID 即可在本地生成高保真公众号排版预览（支持 Mermaid 图表、LaTeX 公式、本地图片内联）；需要入库时，通过预检门禁将文章仅同步至微信公众号草稿箱，绝不自动群发。",
@@ -1590,8 +1598,8 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "qs.a.desc": "将 Skill 安装到 Codex 或 Claude Code 后，直接在当前对话中调用：",
           "qs.a.prompt": "「用 $wechat-publish-markdown 把刚才那篇稿排成公众号样式，只生成本地预览。」",
           "qs.a.note": "Agent 会自动检查 Node.js >= 22.14.0、保留原稿与配图路径，并生成可点击的独立 HTML 预览；仅在明确授权后执行草稿箱写入。",
-          "qs.b.title": "100% 本地运行 · 零微信凭证",
-          "qs.b.li1": "无需配置 WECHAT_APP_ID 或 WECHAT_APP_SECRET。",
+          "qs.b.title": "零微信凭证 · 主流程本地渲染",
+          "qs.b.li1": "无需配置 WECHAT_APP_ID 或 WECHAT_APP_SECRET（Markdown、本地图片与 LaTeX 本地渲染；未缓存的 Mermaid 会请求 kroki.io）。",
           "qs.b.li2": "--output 导出跨平台独立 HTML，自动将本地图片内联为 Base64 data: URI。",
           "qs.b.li3": "--clip 通过 stdin 流式调用 macOS osascript 写入富文本剪贴板（Linux / Windows 请用 --output）。",
           "qs.c.title": "草稿箱安全边界",
@@ -1601,17 +1609,23 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "themes.kicker": "5 套内置主题",
           "themes.title": "一行参数切换公众号排版风格",
           "themes.desc": "在 export 中使用 --theme <name>，或在 wechat.config.yml 中配置 style: <name>。点击下方主题实时预览渲染效果。",
-          "themes.legacy.desc": "经典技术博客风（默认）。向后兼容默认主题；default、tech 或未识别值均回退至此主题。",
+          "themes.legacy.desc": "经典技术博客风（默认）。在 wechat.config.yml 的 style 中，default、tech 或未识别值均回退至此主题（export --theme 直接透传给 SDK）。",
           "themes.apple.desc": "Apple 极简阅读风，克制留白、清晰层级与 SF Pro / 苹方系统字体排版。",
           "themes.grace.desc": "优雅长文与专栏风，柔和衬线与舒适行距，适合深度阅读与随笔。",
           "themes.geek.desc": "极客与工程文档风，高对比代码块与紧凑结构，适合技术教程与命令行输出。",
           "themes.modern.desc": "现代科技风，清爽几何标题与高亮卡片，适合产品发布与架构解析。",
           "preview.h1": "本地优先的公众号排版架构",
-          "preview.p1": "运行 wechat-pub export 进行 Juice CSS 内联与本地资源校验，无需调用微信草稿箱接口即可高保真预览。",
+          "preview.p1.a": "运行 ",
+          "preview.p1.b": " 进行 Juice CSS 内联与本地资源校验，无需调用",
+          "preview.p1.strong": "微信草稿箱",
+          "preview.p1.c": "接口即可高保真预览。",
           "preview.h2": "为什么需要上传前预检门禁",
           "preview.quote": "绝不把永久素材配额浪费在标题超限、缺少封面或残留占位符的草稿上。",
-          "preview.li1": "代码围栏感知的占位符扫描（[TODO]、local://）",
-          "preview.li2": "彻底消除微信编辑器 <ul><li> 多余黑点",
+          "preview.li1.a": "代码围栏感知的占位符扫描（",
+          "preview.li1.b": "、",
+          "preview.li1.c": "）",
+          "preview.li2.a": "彻底消除微信编辑器 ",
+          "preview.li2.b": " 多余黑点",
           "hl.kicker": "核心工程能力",
           "hl.title": "专为微信编辑器特性与安全自动化打造",
           "hl.desc": "所有命令均内置确定性预检门禁、微信安全 HTML 规范化与只读诊断。",
@@ -1621,12 +1635,12 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
           "hl.after": "修复后（wechat-pub）",
           "hl.c2.title": "Mermaid 图表与 LaTeX 公式",
           "hl.c2.desc": "自动将 Mermaid 代码块及行内/块级 LaTeX 公式渲染为静态图片（导出时内联，同步草稿时上传至微信 CDN）。",
-          "hl.c2.graceful": "Kroki 不可用时默认优雅降级为可读占位，并输出 MERMAID_RENDER_FAILED / FORMULA_RENDER_FAILED 警告。",
-          "hl.c2.strict": "在 export 或 publish-dir 中追加 --strict，可在任意图表或公式渲染失败时硬失败。",
+          "hl.c2.graceful": "Mermaid 通过 Kroki 渲染（不可达时降级并输出 MERMAID_RENDER_FAILED）；LaTeX 通过本地 MathJax + sharp 渲染（export 失败告警 FORMULA_RENDER_FAILED，sync 中止）。",
+          "hl.c2.strict": "在 export 中追加 --strict，可在任意 Mermaid 或公式渲染失败时硬失败。",
           "hl.c3.title": "上传前预检门禁（Pre-Upload Gate）",
           "hl.c3.desc": "publish-dir 与 sync 在上传任何永久微信素材前，先执行完整的 dry-run 门禁校验，避免浪费永久素材配额。",
-          "hl.c4.title": "wechat-pub doctor [--offline] [--json]",
-          "hl.c4.desc": "一键诊断运行环境与网络连通性，输出明确修复建议，全程只读不写入草稿箱。",
+          "hl.c4.title": "wechat-pub doctor [--offline] [--json] [--check-token]",
+          "hl.c4.desc": "一键诊断运行环境与网络连通性，输出明确修复建议，不写入草稿箱（加 --check-token 才请求 /cgi-bin/token）。",
           "wf.kicker": "Agent 闭环工作流",
           "wf.title": "从内容简报到已核验的正式文章",
           "wf.desc": "围绕 v1 内容交接契约构建，使上游分析工具、Agent Skill、CLI 与发布后关联形成完整闭环。",
@@ -1685,17 +1699,36 @@ npx --yes @rbbtsn0w/wechat-publisher@latest sync "_posts/article.md"</pre>
       function bindCopyButton(btn) {
         btn.addEventListener("click", async () => {
           const text = btn.getAttribute("data-copy") || "";
+          let copied = false;
           try {
-            await navigator.clipboard.writeText(text);
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+              await navigator.clipboard.writeText(text);
+              copied = true;
+            }
           } catch {
+            copied = false;
+          }
+          if (!copied) {
             const ta = document.createElement("textarea");
             ta.value = text;
             ta.style.position = "fixed";
             ta.style.opacity = "0";
             document.body.appendChild(ta);
             ta.select();
-            document.execCommand("copy");
+            try {
+              copied = document.execCommand("copy");
+            } catch {
+              copied = false;
+            }
             document.body.removeChild(ta);
+          }
+          if (!copied) {
+            btn.classList.remove("copied");
+            btn.textContent = I18N[currentLang]["common.copyFailed"];
+            setTimeout(() => {
+              btn.textContent = I18N[currentLang]["common.copy"];
+            }, 1500);
+            return;
           }
           btn.classList.add("copied");
           btn.textContent = I18N[currentLang]["common.copied"];

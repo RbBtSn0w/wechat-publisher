@@ -195,6 +195,7 @@ program
   .option('-c, --config <path>', 'Path to a custom configuration file', 'wechat.config.yml')
   .option('--json', 'Output machine-readable JSON diagnostics')
   .option('--offline', 'Skip network probes (egress IP, WeChat API, Kroki)')
+  .option('--check-token', 'Request a live /cgi-bin/token to verify credentials (invalidates previously issued tokens for the same AppID)')
   .action(async options => {
     await runCommand(() => doctorCommand(options));
   });

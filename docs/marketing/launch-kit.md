@@ -30,7 +30,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output 
 - 5 built-in themes (`wechat-publisher-legacy`, `apple`, `grace`, `geek`, `modern-tech`)
 - Juice CSS inlining + `<ul><li>` cleanup
 - Local images inlined as Base64 `data:` URIs
-- Mermaid & LaTeX via Kroki (or `--strict` to fail fast)
+- Mermaid via Kroki & local LaTeX math (or `export --strict` to fail fast)
 - macOS `--clip` for rich-text pasteboard
 
 ### Post 3/6 (`wechat-pub doctor` for `40164` / `40125`)
@@ -38,7 +38,7 @@ When you *do* sync to WeChat, two errors waste hours:
 - `40164`: your dynamic home/VPN/CI IP isn't in the MP whitelist
 - `40125`: an old `WECHAT_APP_SECRET` in `~/.zshrc` silently shadows `.env`
 
-`wechat-pub doctor` checks Node `>=22.14.0`, `.env` shadowing, XDG cache/state writability, public egress IP, read-only token health, and Kroki reachability in one shot (`--offline` & `--json` supported).
+`wechat-pub doctor` checks Node `>=22.14.0`, `.env` shadowing (including legacy `APP_ID`/`APP_SECRET`), XDG cache/state writability, public egress IP, and Kroki reachability in one shot (`--offline` & `--json` supported; pass `--check-token` to test `/cgi-bin/token` live—note it invalidates previously issued tokens for the same AppID).
 
 ### Post 4/6 (Preflight Gate & Draft-Only Safety)
 WeChat permanent media quota is finite, and blind retries create duplicate drafts.
@@ -83,8 +83,8 @@ If you have ever tried publishing technical Markdown to a WeChat Official Accoun
 I built **`@rbbtsn0w/wechat-publisher` (`wechat-pub`)** to make both local formatting and Draft Box syncing predictable.
 
 **What it does:**
-- **Zero-credential local preview**: `npx --yes @rbbtsn0w/wechat-publisher@latest export "article.md" --output "preview.html"` renders standalone UTF-8 HTML with Juice-inlined CSS, 5 built-in themes (`wechat-publisher-legacy`, `apple`, `grace`, `geek`, `modern-tech`), Base64-inlined local images, and Mermaid/LaTeX via Kroki. On macOS, `--clip` writes rich-text HTML directly to the pasteboard.
-- **Diagnostics (`wechat-pub doctor`)**: Checks Node.js `>=22.14.0`, `.env` vs `process.env` shadowing, XDG cache/state writability, public egress IP, read-only WeChat token health, and Kroki reachability (`--offline` and `--json` supported).
+- **Zero-credential local preview**: `npx --yes @rbbtsn0w/wechat-publisher@latest export "article.md" --output "preview.html"` renders standalone UTF-8 HTML with Juice-inlined CSS, 5 built-in themes (`wechat-publisher-legacy`, `apple`, `grace`, `geek`, `modern-tech`), Base64-inlined local images, local LaTeX math, and Mermaid via Kroki. On macOS, `--clip` writes rich-text HTML directly to the pasteboard.
+- **Diagnostics (`wechat-pub doctor`)**: Checks Node.js `>=22.14.0`, `.env` vs `process.env` shadowing (including legacy keys), XDG cache/state writability, public egress IP, and Kroki reachability (`--offline` and `--json` supported; pass `--check-token` to run a live `/cgi-bin/token` probe, which invalidates prior tokens for the same AppID).
 - **Safe Draft Box sync only**: `sync`, `latest`, and `publish-dir` only create or update drafts in the WeChat Draft Box—never auto-publishing. A pre-upload preflight gate validates metadata, HTML safety, and code-fence-aware placeholders before uploading any media. Draft writes execute at most once, with `--reconcile` for read-only verification if a write times out (`WRITE_RESULT_UNKNOWN`).
 - **Agent-native workflow**: Includes `skills/wechat-publish-markdown` for Codex / Claude Code and versioned `--json` receipts (`handoff-v1`).
 
@@ -101,7 +101,7 @@ Happy to answer questions about the Juice CSS inlining pipeline, WeChat API edge
 **Body**:
 WeChat Official Account's editor does not accept raw Markdown and strips `<style>` blocks, external `<a>` tags, and relative asset paths on paste.
 
-I built **`wechat-pub`** (`@rbbtsn0w/wechat-publisher`) to turn standard GFM Markdown into portable, self-contained HTML tailored for WeChat's constraints—completely offline/credential-free for local exports:
+I built **`wechat-pub`** (`@rbbtsn0w/wechat-publisher`) to turn standard GFM Markdown into portable, self-contained HTML tailored for WeChat's constraints—no WeChat credentials required for exports (Markdown, images, and LaTeX render locally; uncached Mermaid diagrams use `kroki.io`):
 
 ```bash
 npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output "article-preview.html" --theme apple
@@ -112,7 +112,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --output 
 - **`<ul><li>` phantom bullet fix**: Cleans up list-item `<br>` / whitespace artifacts that cause WeChat's editor to render double bullets.
 - **Link handling**: Keeps `mp.weixin.qq.com` links clickable and converts external URLs into styled `<span>` elements (with optional endnote/footnote formatting) so WeChat doesn't silently drop them.
 - **Self-contained local media**: Local images are validated by magic bytes and inlined as Base64 `data:` URIs in `export` mode (so the output HTML opens anywhere with no broken relative paths).
-- **Mermaid & LaTeX**: Renders Mermaid diagrams and inline/block LaTeX math via Kroki, with graceful fallback placeholders (`MERMAID_RENDER_FAILED` / `FORMULA_RENDER_FAILED`) or hard failure under `--strict`.
+- **Mermaid & LaTeX**: Renders Mermaid diagrams via Kroki and inline/block LaTeX math locally (MathJax + `sharp`), with graceful fallback placeholders (`MERMAID_RENDER_FAILED` / `FORMULA_RENDER_FAILED`) in `export` or hard failure under `export --strict`.
 - **macOS clipboard mode**: `--clip` uses `osascript` (streaming via `stdin` to avoid `ARG_MAX` limits) to copy rich text directly into the WeChat editor.
 
 **Repo**: https://github.com/RbBtSn0w/wechat-publisher (Node.js `>=22.14.0`, ISC)
@@ -131,7 +131,7 @@ When wiring coding agents (Codex, Claude Code, or local tool-calling workflows) 
 I built **`@rbbtsn0w/wechat-publisher` (`wechat-pub`)**—a Markdown-to-WeChat Official Account publisher—with an Agent-native contract (`handoff-v1`) and deterministic safety boundaries:
 
 - **Zero-credential local preview**: Agents can run `wechat-pub export <target> --output <file.html> --json` with no WeChat credentials. The receipt returns `status: "exported" | "failed"`, source path + SHA-256, and artifact path + SHA-256 so the caller can verify exact byte integrity before presenting a link.
-- **Structured diagnostics (`wechat-pub doctor --json`)**: Reports Node `>=22.14.0` status, `.env` vs shell `process.env` shadowing (`40125`), XDG cache/state writability, egress IP (`40164`), read-only token status, and Kroki health in a single `schemaVersion: 1` JSON payload (supports `--offline`).
+- **Structured diagnostics (`wechat-pub doctor --json`)**: Reports Node `>=22.14.0` status, `.env` vs shell `process.env` shadowing (`40125`), XDG cache/state writability, egress IP (`40164`), and Kroki health in a single `schemaVersion: 1` JSON payload (supports `--offline`; `--check-token` opts into a live `/cgi-bin/token` check, noting token invalidation).
 - **Pre-upload preflight gate**: `sync --dry-run` and `publish-dir --dry-run` run code-fence-aware placeholder scans, byte-limit checks, and path containment checks (`fs.realpathSync`) *before* any remote media upload occurs.
 - **Single-attempt writes + reconciliation**: Read queries retry; remote draft writes execute at most once. On an ambiguous timeout (`WRITE_RESULT_UNKNOWN`), the CLI halts and requires explicit read-only reconciliation (`--reconcile`) rather than retrying blindly.
 - **Draft Box only**: The CLI never auto-publishes to live followers.
@@ -178,7 +178,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest export "_posts/article.md" --clip --
 
 - **自动清理 `<ul><li>` 多余黑点**：基于 `@rbbtsn0w/wechat-markdown` 与 Juice CSS 内联化，消除微信编辑器解析列表换行时产生的幽灵黑点。
 - **5 套内置主题**：提供 `wechat-publisher-legacy`（默认经典技术风）、`apple`（极简阅读风）、`grace`（优雅长文风）、`geek`（极客工程风）和 `modern-tech`（现代科技风）。
-- **Mermaid 与 LaTeX 公式**：自动通过 Kroki 将 Mermaid 代码块和行内/块级公式渲染为静态图片；离线或服务不可达时默认降级为可读占位并给出警告，也可以加 `--strict` 在预检阶段直接阻断。
+- **Mermaid 与 LaTeX 公式**：Mermaid 代码块通过远程 Kroki（`kroki.io`）渲染为静态图片，行内/块级 LaTeX 公式通过本地 MathJax + `sharp` 渲染。Kroki 不可用时 Mermaid 默认降级为可读占位并给出 `MERMAID_RENDER_FAILED` 警告；`export` 在公式本地渲染失败时输出 `FORMULA_RENDER_FAILED`（加 `export --strict` 可硬失败；`sync` 遇公式错误会中止该篇）。
 - **独立便携导出**：`export --output` 会将校验过魔数的本地图片内联为 Base64 `data:` URI，生成的单个 HTML 文件发给任何人都能直接打开预览。
 
 ---
@@ -202,7 +202,7 @@ npx --yes @rbbtsn0w/wechat-publisher@latest doctor
 2. **`.env` 变量覆盖检测**：对比当前 Shell `process.env` 与项目 `.env` 中的 `WECHAT_APP_ID` / `WECHAT_APP_SECRET`，发现覆盖直接给出 `unset` 修复命令。
 3. **XDG 缓存与状态目录**：验证 `~/.cache/wechat-publisher/` 和 `~/.local/state/wechat-publisher/` 是否可写。
 4. **公网出口 IP 探测**：自动获取当前出口 IPv4，并给出微信公众平台「设置与开发 → 基本配置 → IP白名单」入口提示。
-5. **只读 Token 校验**：在配置了凭证时执行一次只读 `getAccessToken` 验证（未配置凭证时跳过，明确提示本地预览已就绪）。
+5. **可选 Token 实测（`--check-token`）**：默认跳过 `/cgi-bin/token` 以避免使同 AppID 下其他服务持有的旧 token 失效；需要实测凭证时显式追加 `--check-token`（未配置凭证时明确提示本地预览已就绪）。
 6. **Kroki 连通性探测**：检查 `https://kroki.io/health`，提前确认图表渲染服务是否可达。
 
 ---
@@ -224,7 +224,7 @@ Agent 会复用当前会话里的原稿路径与 SHA-256 指纹，调用 `export
 如果后续需要通过 CLI 同步到公众号后台，按标准流程执行即可：
 
 ```bash
-# 1. 初始化 wechat.config.yml 与 .env（自动把 .env 加入 .gitignore）
+# 1. 初始化 wechat.config.yml 与 .env（若已存在 .gitignore，会自动追加 .env；不存在请手动创建）
 npx --yes @rbbtsn0w/wechat-publisher@latest init
 
 # 2. 本地预检（不调用微信写入 API）

@@ -37,6 +37,7 @@ export interface DoctorCommandOptions {
   config?: string;
   json?: boolean;
   offline?: boolean;
+  checkToken?: boolean;
 }
 
 export interface DoctorDependencies {
@@ -78,6 +79,95 @@ function verifyDirWritable(dirPath: string): void {
   const probePath = path.join(dirPath, `.doctor-write-probe-${process.pid}-${Date.now()}`);
   fs.writeFileSync(probePath, '');
   fs.unlinkSync(probePath);
+}
+
+function isHttpsBaseUrl(rawUrl?: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function getErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.trim()) {
+      return code.trim();
+    }
+  }
+  return undefined;
+}
+
+function sanitizeConfigError(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const err = error as {
+      name?: unknown;
+      code?: unknown;
+      linePos?: Array<{ line?: unknown; col?: unknown }>;
+    };
+    const isYamlError =
+      err.name === 'YAMLParseError' ||
+      (Array.isArray(err.linePos) && err.linePos.length > 0);
+    if (isYamlError) {
+      const code = typeof err.code === 'string' && err.code.trim() ? err.code.trim() : 'YAML_PARSE_ERROR';
+      const firstPos = Array.isArray(err.linePos) ? err.linePos[0] : undefined;
+      const line = typeof firstPos?.line === 'number' ? firstPos.line : undefined;
+      const col = typeof firstPos?.col === 'number' ? firstPos.col : undefined;
+      const location =
+        line !== undefined && col !== undefined
+          ? ` at line ${line}, col ${col}`
+          : line !== undefined
+            ? ` at line ${line}`
+            : '';
+      return `Failed to parse configuration YAML (${code}${location})`;
+    }
+  }
+
+  const code = getErrorCode(error);
+  if (code) {
+    return `Failed to load configuration (${code})`;
+  }
+  return 'Failed to load configuration';
+}
+
+function detectShadowedKeys(
+  env: NodeJS.ProcessEnv,
+  dotEnvValues: Record<string, string>,
+): string[] {
+  const credentialPairs: Array<{ primaryKey: string; legacyKey: string }> = [
+    { primaryKey: 'WECHAT_APP_ID', legacyKey: 'APP_ID' },
+    { primaryKey: 'WECHAT_APP_SECRET', legacyKey: 'APP_SECRET' },
+  ];
+  const shadowedKeys: string[] = [];
+
+  for (const { primaryKey, legacyKey } of credentialPairs) {
+    const candidates: Array<{ origin: 'process.env' | '.env'; key: string; value: string | undefined }> = [
+      { origin: 'process.env', key: primaryKey, value: env[primaryKey] },
+      { origin: '.env', key: primaryKey, value: dotEnvValues[primaryKey] },
+      { origin: 'process.env', key: legacyKey, value: env[legacyKey] },
+      { origin: '.env', key: legacyKey, value: dotEnvValues[legacyKey] },
+    ];
+    const winner = candidates.find(candidate => Boolean(candidate.value));
+    const dotEnvCandidate = dotEnvValues[primaryKey]
+      ? { key: primaryKey, value: dotEnvValues[primaryKey] }
+      : dotEnvValues[legacyKey]
+        ? { key: legacyKey, value: dotEnvValues[legacyKey] }
+        : undefined;
+
+    if (
+      winner &&
+      winner.origin === 'process.env' &&
+      dotEnvCandidate &&
+      winner.value !== dotEnvCandidate.value
+    ) {
+      shadowedKeys.push(winner.key);
+    }
+  }
+
+  return shadowedKeys;
 }
 
 function loadConfigQuietly(configPath?: string): AppConfig {
@@ -151,36 +241,41 @@ export async function runDoctor(
     ...(nodeOk ? {} : { hint: `Upgrade Node.js to >=${REQUIRED_NODE_VERSION} (e.g. via nvm).` }),
   });
 
-  // b) .env vs process.env shadowing for WECHAT_APP_ID / WECHAT_APP_SECRET
+  // b) .env vs process.env shadowing (matches resolveCredential precedence)
   const dotEnvPath = path.resolve(cwd, '.env');
-  const dotEnvExists = fs.existsSync(dotEnvPath) && fs.statSync(dotEnvPath).isFile();
-  const dotEnvValues = dotEnvExists ? dotenv.parse(fs.readFileSync(dotEnvPath, 'utf8')) : {};
-  const shadowedKeys: string[] = [];
-  for (const key of ['WECHAT_APP_ID', 'WECHAT_APP_SECRET'] as const) {
-    const shellVal = env[key];
-    const fileVal = dotEnvValues[key];
-    if (shellVal && fileVal && shellVal !== fileVal) {
-      shadowedKeys.push(key);
+  try {
+    const dotEnvExists = fs.existsSync(dotEnvPath) && fs.statSync(dotEnvPath).isFile();
+    const dotEnvValues = dotEnvExists ? dotenv.parse(fs.readFileSync(dotEnvPath, 'utf8')) : {};
+    const shadowedKeys = detectShadowedKeys(env, dotEnvValues);
+    if (shadowedKeys.length > 0) {
+      checks.push({
+        id: 'env_shadowing',
+        name: 'Credential env shadowing',
+        status: 'warn',
+        summary: `Shell environment overrides .env for: ${shadowedKeys.join(', ')}`,
+        details: { dotEnvPath, shadowedKeys },
+        hint: `If you recently updated .env, run: ${shadowedKeys.map(k => `unset ${k}`).join(' && ')}`,
+      });
+    } else {
+      checks.push({
+        id: 'env_shadowing',
+        name: 'Credential env shadowing',
+        status: 'pass',
+        summary: dotEnvExists
+          ? 'No .env credential shadowing detected'
+          : 'No .env file present; no credential shadowing',
+        details: { dotEnvExists },
+      });
     }
-  }
-  if (shadowedKeys.length > 0) {
+  } catch (error: unknown) {
+    const code = getErrorCode(error) ?? 'READ_ERROR';
     checks.push({
       id: 'env_shadowing',
       name: 'Credential env shadowing',
-      status: 'warn',
-      summary: `Shell environment overrides .env for: ${shadowedKeys.join(', ')}`,
-      details: { dotEnvPath, shadowedKeys },
-      hint: `If you recently updated .env, run: ${shadowedKeys.map(k => `unset ${k}`).join(' && ')}`,
-    });
-  } else {
-    checks.push({
-      id: 'env_shadowing',
-      name: 'Credential env shadowing',
-      status: 'pass',
-      summary: dotEnvExists
-        ? 'No .env credential shadowing detected'
-        : 'No .env file present; no credential shadowing',
-      details: { dotEnvExists },
+      status: 'fail',
+      summary: `Failed to read .env file (${code})`,
+      details: { dotEnvPath, code },
+      hint: 'Check .env file permissions and ownership.',
     });
   }
 
@@ -242,7 +337,9 @@ export async function runDoctor(
     }
   }
 
-  // e) Read-only WeChat token check
+  // e) Opt-in live WeChat token check (/cgi-bin/token invalidates previous tokens)
+  const checkToken = Boolean(options.checkToken);
+  const tokenCheckName = checkToken ? 'WeChat API token (live /cgi-bin/token)' : 'WeChat API token';
   let credentialsConfigured = false;
   try {
     const config = loadConfigQuietly(options.config);
@@ -250,7 +347,7 @@ export async function runDoctor(
     if (!credentialsConfigured) {
       checks.push({
         id: 'wechat_token',
-        name: 'WeChat API token (read-only)',
+        name: tokenCheckName,
         status: 'skip',
         summary: 'Local preview ready; WeChat sync credentials not configured',
         details: { credentialsConfigured: false },
@@ -258,7 +355,7 @@ export async function runDoctor(
     } else if (offline) {
       checks.push({
         id: 'wechat_token',
-        name: 'WeChat API token (read-only)',
+        name: tokenCheckName,
         status: 'skip',
         summary: 'Skipped WeChat token check (--offline); credentials are configured',
         details: {
@@ -266,14 +363,38 @@ export async function runDoctor(
           ...(config.credentialSource ? { credentialSource: config.credentialSource } : {}),
         },
       });
+    } else if (!checkToken) {
+      checks.push({
+        id: 'wechat_token',
+        name: tokenCheckName,
+        status: 'skip',
+        summary:
+          'WeChat credentials are configured; skipped live /cgi-bin/token probe (pass --check-token to test; note: requesting a new token invalidates previously issued tokens for the same AppID)',
+        details: {
+          credentialsConfigured: true,
+          ...(config.credentialSource ? { credentialSource: config.credentialSource } : {}),
+        },
+      });
+    } else if (!isHttpsBaseUrl(config.baseUrl)) {
+      checks.push({
+        id: 'wechat_token',
+        name: tokenCheckName,
+        status: 'fail',
+        summary: 'Refusing to send WeChat credentials over non-HTTPS baseUrl',
+        details: {
+          credentialsConfigured: true,
+          ...(config.credentialSource ? { credentialSource: config.credentialSource } : {}),
+        },
+        hint: 'Configure an https:// baseUrl (default: https://api.weixin.qq.com) in wechat.config.yml.',
+      });
     } else {
       try {
         await checkWeChatToken(config);
         checks.push({
           id: 'wechat_token',
-          name: 'WeChat API token (read-only)',
+          name: tokenCheckName,
           status: 'pass',
-          summary: 'WeChat access token acquired successfully (read-only check)',
+          summary: 'WeChat access token acquired successfully (live /cgi-bin/token probe)',
           details: {
             credentialsConfigured: true,
             ...(config.credentialSource ? { credentialSource: config.credentialSource } : {}),
@@ -285,7 +406,7 @@ export async function runDoctor(
         const hint = extractHintBlock(message);
         checks.push({
           id: 'wechat_token',
-          name: 'WeChat API token (read-only)',
+          name: tokenCheckName,
           status: 'fail',
           summary: message,
           details: {
@@ -298,12 +419,11 @@ export async function runDoctor(
       }
     }
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
     checks.push({
       id: 'wechat_token',
-      name: 'WeChat API token (read-only)',
+      name: tokenCheckName,
       status: 'fail',
-      summary: `Failed to load configuration: ${message}`,
+      summary: sanitizeConfigError(error),
     });
   }
 
@@ -341,17 +461,19 @@ export async function runDoctor(
   const ok = !checks.some(check => check.status === 'fail');
   const mode: DoctorReport['mode'] = offline
     ? 'offline'
-    : credentialsConfigured
+    : credentialsConfigured && checkToken
       ? 'full'
       : 'local_only';
 
   let summary: string;
   if (!ok) {
     summary = 'Doctor found failing checks.';
-  } else if (mode === 'local_only') {
-    summary = 'Local preview ready; WeChat sync credentials not configured';
   } else if (offline) {
     summary = 'Offline checks passed.';
+  } else if (!credentialsConfigured) {
+    summary = 'Local preview ready; WeChat sync credentials not configured';
+  } else if (!checkToken) {
+    summary = 'Environment checks passed; live WeChat token probe skipped (pass --check-token to test).';
   } else {
     summary = 'All environment and WeChat connectivity checks passed.';
   }

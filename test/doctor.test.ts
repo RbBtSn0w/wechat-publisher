@@ -4,6 +4,8 @@ import os from 'os';
 import path from 'path';
 import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WeChatAPIClient } from '../src/lib/api-client';
+import { WeChatRejectedError } from '../src/lib/write-outcome';
 import {
   doctorCommand,
   isNodeVersionSupported,
@@ -154,6 +156,110 @@ describe('runDoctor & doctorCommand', () => {
     expect(JSON.stringify(report)).not.toContain('shell-super-secret');
   });
 
+  it('detects legacy APP_ID and APP_SECRET shadowing matching config precedence', async () => {
+    fs.writeFileSync(
+      path.join(tempDir, '.env'),
+      'APP_ID=file-legacy-id\nAPP_SECRET=file-legacy-secret\n',
+    );
+    process.env.APP_ID = 'shell-legacy-id';
+    process.env.APP_SECRET = 'shell-legacy-secret';
+
+    const report = await runDoctor({ offline: true });
+
+    expect(report.ok).toBe(true);
+    const shadowCheck = report.checks.find(c => c.id === 'env_shadowing');
+    expect(shadowCheck?.status).toBe('warn');
+    expect(shadowCheck?.summary).toContain('APP_ID');
+    expect(shadowCheck?.summary).toContain('APP_SECRET');
+    expect(shadowCheck?.hint).toContain('unset APP_ID');
+    expect(shadowCheck?.hint).toContain('unset APP_SECRET');
+    expect(JSON.stringify(report)).not.toContain('file-legacy-secret');
+    expect(JSON.stringify(report)).not.toContain('shell-legacy-secret');
+  });
+
+  it('reports unreadable .env files as failing checks while preserving JSON output', async () => {
+    const dotEnvPath = path.join(tempDir, '.env');
+    fs.writeFileSync(dotEnvPath, 'WECHAT_APP_ID=wx-id\n');
+    const origReadFileSync = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation((target, ...args) => {
+      const targetStr = String(target);
+      if (targetStr === dotEnvPath || targetStr === fs.realpathSync(dotEnvPath)) {
+        const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
+        err.code = 'EACCES';
+        throw err;
+      }
+      return origReadFileSync.call(fs, target, ...(args as [never]));
+    });
+
+    const chunks: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      chunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+      return true;
+    });
+
+    await doctorCommand({ json: true, offline: true });
+
+    const parsed = JSON.parse(chunks.join(''));
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.ok).toBe(false);
+    expect(process.exitCode).toBe(1);
+    const shadowCheck = parsed.checks.find((c: { id: string }) => c.id === 'env_shadowing');
+    expect(shadowCheck?.status).toBe('fail');
+    expect(shadowCheck?.summary).toContain('EACCES');
+    expect(parsed.checks.find((c: { id: string }) => c.id === 'node')?.status).toBe('pass');
+    expect(parsed.checks.find((c: { id: string }) => c.id === 'xdg_dirs')?.status).toBe('pass');
+  });
+
+  it('skips live /cgi-bin/token probe by default and discloses token invalidation', async () => {
+    process.env.WECHAT_APP_ID = 'wx-test-id';
+    process.env.WECHAT_APP_SECRET = 'wx-test-secret';
+
+    const checkWeChatToken = vi.fn(async () => {});
+    const report = await runDoctor(
+      {},
+      {
+        fetchEgressIp: async () => '198.51.100.2',
+        probeKroki: async () => {},
+        checkWeChatToken,
+      },
+    );
+
+    expect(report.ok).toBe(true);
+    expect(report.mode).toBe('local_only');
+    expect(checkWeChatToken).not.toHaveBeenCalled();
+    const wechatCheck = report.checks.find(c => c.id === 'wechat_token');
+    expect(wechatCheck?.status).toBe('skip');
+    expect(wechatCheck?.summary).toContain('--check-token');
+    expect(wechatCheck?.summary).toContain('invalidates previously issued tokens');
+  });
+
+  it('rejects non-HTTPS baseUrl before sending WeChat credentials with --check-token', async () => {
+    const baseUrl = await startWeChatMockServer((_req, res) => {
+      res.statusCode = 500;
+      res.end('should not be called');
+    });
+    const configPath = path.join(tempDir, 'http-config.yml');
+    fs.writeFileSync(configPath, `baseUrl: ${baseUrl}\n`);
+    process.env.WECHAT_APP_ID = 'wx-test-id';
+    process.env.WECHAT_APP_SECRET = 'wx-test-secret';
+
+    const checkWeChatToken = vi.fn(async () => {});
+    const report = await runDoctor(
+      { config: configPath, checkToken: true },
+      {
+        fetchEgressIp: async () => '198.51.100.2',
+        probeKroki: async () => {},
+        checkWeChatToken,
+      },
+    );
+
+    expect(report.ok).toBe(false);
+    expect(checkWeChatToken).not.toHaveBeenCalled();
+    const wechatCheck = report.checks.find(c => c.id === 'wechat_token');
+    expect(wechatCheck?.status).toBe('fail');
+    expect(wechatCheck?.summary).toContain('non-HTTPS baseUrl');
+  });
+
   it('fails when XDG cache or state directory is not writable', async () => {
     const report = await runDoctor(
       { offline: true },
@@ -170,29 +276,18 @@ describe('runDoctor & doctorCommand', () => {
     expect(xdgCheck?.summary).toContain('EACCES');
   });
 
-  it('performs read-only WeChat token check and surfaces 40164 / 40125 hints', async () => {
-    const seenPaths: string[] = [];
-    let mode: 'ok' | '40164' | '40125' = 'ok';
-    const baseUrl = await startWeChatMockServer((req, res) => {
-      seenPaths.push(`${req.method} ${req.url}`);
-      res.setHeader('content-type', 'application/json');
-      if (mode === 'ok') {
-        res.end(JSON.stringify({ access_token: 'mock-token', expires_in: 7200 }));
-      } else if (mode === '40164') {
-        res.end(JSON.stringify({ errcode: 40164, errmsg: 'invalid ip' }));
-      } else {
-        res.end(JSON.stringify({ errcode: 40125, errmsg: 'invalid appsecret' }));
-      }
-    });
-
+  it('performs opt-in live WeChat token check over HTTPS and surfaces 40164 / 40125 hints', async () => {
     const configPath = path.join(tempDir, 'wechat.config.yml');
-    fs.writeFileSync(configPath, `baseUrl: ${baseUrl}\n`);
+    fs.writeFileSync(configPath, 'baseUrl: https://api.weixin.qq.com\n');
     process.env.WECHAT_APP_ID = 'wx-test-id';
     process.env.WECHAT_APP_SECRET = 'wx-test-secret';
 
+    const tokenSpy = vi.spyOn(WeChatAPIClient.prototype, 'getAccessToken');
+
     // 1. Success
+    tokenSpy.mockResolvedValueOnce('mock-token');
     const okReport = await runDoctor(
-      { config: configPath },
+      { config: configPath, checkToken: true },
       {
         fetchEgressIp: async () => '198.51.100.2',
         probeKroki: async () => {},
@@ -201,13 +296,12 @@ describe('runDoctor & doctorCommand', () => {
     expect(okReport.ok).toBe(true);
     expect(okReport.mode).toBe('full');
     expect(okReport.checks.find(c => c.id === 'wechat_token')?.status).toBe('pass');
-    expect(seenPaths).toHaveLength(1);
-    expect(seenPaths[0]).toMatch(/^GET \/cgi-bin\/token\?/);
+    expect(tokenSpy).toHaveBeenCalledTimes(1);
 
     // 2. 40164 IP whitelist error
-    mode = '40164';
+    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError(40164, 'invalid ip'));
     const ipReport = await runDoctor(
-      { config: configPath },
+      { config: configPath, checkToken: true },
       {
         fetchEgressIp: async () => '198.51.100.2',
         probeKroki: async () => {},
@@ -220,9 +314,9 @@ describe('runDoctor & doctorCommand', () => {
     expect(ipTokenCheck?.hint).toContain(WECHAT_IP_WHITELIST_URL);
 
     // 3. 40125 invalid AppSecret error
-    mode = '40125';
+    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError(40125, 'invalid appsecret'));
     const secretReport = await runDoctor(
-      { config: configPath },
+      { config: configPath, checkToken: true },
       {
         fetchEgressIp: async () => '198.51.100.2',
         probeKroki: async () => {},
@@ -270,5 +364,38 @@ describe('runDoctor & doctorCommand', () => {
     const failedParsed = JSON.parse(chunks.join(''));
     expect(failedParsed.ok).toBe(false);
     expect(process.exitCode).toBe(1);
+  });
+
+  it('sanitizes YAML parse errors so secrets never leak in JSON or text output', async () => {
+    const secretValue = 'synthetic-secret-xyz';
+    const dupConfig = path.join(tempDir, 'dup-secret.yml');
+    fs.writeFileSync(
+      dupConfig,
+      `appId: wx-123\nappSecret: ${secretValue}\nappSecret: duplicate-${secretValue}\n`,
+    );
+
+    const jsonChunks: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      jsonChunks.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+      return true;
+    });
+    const textLogs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      textLogs.push(args.map(String).join(' '));
+    });
+
+    await doctorCommand({ json: true, offline: true, config: dupConfig });
+    const jsonOutput = jsonChunks.join('');
+    const jsonReport = JSON.parse(jsonOutput);
+    expect(jsonReport.ok).toBe(false);
+    expect(jsonOutput).not.toContain(secretValue);
+    const tokenCheck = jsonReport.checks.find((c: { id: string }) => c.id === 'wechat_token');
+    expect(tokenCheck?.summary).toMatch(/Failed to parse configuration YAML/);
+    expect(tokenCheck?.summary).toMatch(/line \d+/);
+
+    await doctorCommand({ json: false, offline: true, config: dupConfig });
+    const textOutput = textLogs.join('\n');
+    expect(textOutput).not.toContain(secretValue);
+    expect(textOutput).toMatch(/Failed to parse configuration YAML/);
   });
 });
