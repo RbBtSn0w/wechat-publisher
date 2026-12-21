@@ -1,0 +1,60 @@
+name: Read back the original GitHub Packages publication
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/github-packages-readback.yml
+
+permissions: {}
+
+jobs:
+  readback:
+    name: Verify original GitHub Packages bytes
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'codex/verify-github-packages-readback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      packages: read
+    steps:
+      - name: Match registry integrity against the sealed artifact and receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          gh api --method GET repos/RbBtSn0w/wechat-publisher/actions/artifacts/16495419412/zip > original.zip
+          printf '%s\n' "//npm.pkg.github.com/:_authToken=\${GH_TOKEN}" > readback.npmrc
+          npm view '@rbbtsn0w/wechat-publisher@2.3.0' dist.integrity --json --registry https://npm.pkg.github.com/ --userconfig readback.npmrc --globalconfig /dev/null > registry-integrity.json
+          npm view '@rbbtsn0w/wechat-publisher' dist-tags.latest --json --registry https://npm.pkg.github.com/ --userconfig readback.npmrc --globalconfig /dev/null > registry-latest.json
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          archive = Path('original.zip')
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == '465fd49d7fd5d3ac42ac98d0c1803d4ac91bd27d0db832a2cf10a394e5e91075'
+          with ZipFile(archive) as sealed:
+              manifest = json.loads(sealed.read('final.json'))
+              receipt = json.loads(sealed.read('receipts/github-packages.json'))
+              package = sealed.read('final.tgz')
+          assert manifest['candidate_sha'] == 'ddf4210bd8281c0d4654ed3cfdf65882fb99a888'
+          assert manifest['tag'] == 'v2.3.0'
+          for key in ('name', 'version', 'candidate_sha', 'source_run_id', 'sha256', 'integrity'):
+              assert receipt[key] == manifest[key], key
+          assert receipt['registry'] == 'https://npm.pkg.github.com'
+          assert receipt['status'] == 'completed' and receipt['bytes_verified'] is True
+          assert receipt['sha256'] == hashlib.sha256(package).hexdigest()
+          integrity = 'sha512-' + base64.b64encode(hashlib.sha512(package).digest()).decode()
+          assert receipt['integrity'] == integrity == json.loads(Path('registry-integrity.json').read_bytes())
+          latest = json.loads(Path('registry-latest.json').read_bytes())
+          assert isinstance(latest, str) and latest
+          print(json.dumps(dict(candidate=manifest['candidate_sha'], version=manifest['version'],
+                                original_artifact=16495419412, sha256=receipt['sha256'],
+                                integrity_matches=True, current_latest=latest, remote_writes=0)))
+          PY
