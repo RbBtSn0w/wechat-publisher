@@ -13,12 +13,13 @@ Operational runbooks for `@rbbtsn0w/wechat-publisher`. Run `wechat-pub doctor` f
 WeChat Official Account API rejects `access_token` requests from any public egress IP not registered in the Official Account's **IP Whitelist**. Dynamic home/office broadband, VPNs, or CI runners often rotate egress IPs.
 
 ### Resolution
-1. Detect your current public egress IP:
+1. When a `40164` error occurs, check the CLI error output first: when WeChat returns a valid source IP in `40164`, the CLI extracts and displays it directly (without exposing raw `errmsg`). You can also detect your current public egress IP with:
    ```bash
    wechat-pub doctor
    # or directly:
    curl -s https://api.ipify.org
    ```
+   > **Split-tunnel proxy / VPN note:** When a split-tunnel proxy or VPN is active, third-party IP lookup endpoints may return a proxy exit IP while `api.weixin.qq.com` uses your direct egress IP. Always treat the IP reported by WeChat on `40164` as authoritative.
 2. Open the WeChat Official Account Platform (**[mp.weixin.qq.com](https://mp.weixin.qq.com/)**):
    - Go to **Settings & Development (设置与开发)** → **Basic Configuration (基本配置)** → **IP Whitelist (IP白名单)**.
    - Add the detected public IPv4 address and save.
