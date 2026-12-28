@@ -22,7 +22,8 @@ function scanRegions(source: string, options: SourceScanOptions = {}): { protect
     if (index === 0 || source[index - 1] === '\n') {
       const lineEnd = source.indexOf('\n', index);
       const end = lineEnd < 0 ? source.length : lineEnd + 1;
-      const opening = source.slice(index, end).match(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/);
+      const line = source.slice(index, end);
+      const opening = line.match(/^ {0,3}(`{3,}|~{3,})([^\r\n]*)/);
       if (opening && !(opening[1][0] === '`' && opening[2].includes('`'))) {
         const closing = new RegExp(`^ {0,3}${opening[1][0]}{${opening[1].length},}[ \\t]*\\r?$`, 'gm');
         closing.lastIndex = end;
@@ -31,6 +32,35 @@ function scanRegions(source: string, options: SourceScanOptions = {}): { protect
         const region = { start: index, end: regionEnd, info: opening[2].trim(), contentStart: end, contentEnd: match?.index ?? source.length };
         protectedRegions.push(region);
         fences.push(region);
+        index = regionEnd;
+        continue;
+      }
+      const containerOpening = line.match(/^((?: {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))+)( {0,3})(`{3,}|~{3,})([^\r\n]*)/);
+      if (containerOpening && !(containerOpening[3][0] === '`' && containerOpening[4].includes('`'))) {
+        const [, prefix, indent, fence] = containerOpening;
+        const fenceStart = index + prefix.length + indent.length;
+        const quoteDepth = (prefix.match(/>/g) ?? []).length;
+        const quotePrefix = quoteDepth > 0 ? new RegExp(`^(?: {0,3}>[ \\t]?){${quoteDepth}}`) : null;
+        const closingLine = quoteDepth > 0
+          ? new RegExp(`^(?: {0,3}>[ \\t]?){${quoteDepth}}[ \\t]*${fence[0]}{${fence.length},}[ \\t]*\\r?$`)
+          : new RegExp(`^[ \\t]*${fence[0]}{${fence.length},}[ \\t]*\\r?$`);
+        let cursor = end;
+        let regionEnd = source.length;
+        while (cursor < source.length) {
+          const nextLineEnd = source.indexOf('\n', cursor);
+          const nextEnd = nextLineEnd < 0 ? source.length : nextLineEnd + 1;
+          const nextLine = source.slice(cursor, nextLineEnd < 0 ? source.length : nextLineEnd);
+          if (quotePrefix && !quotePrefix.test(nextLine)) {
+            regionEnd = cursor;
+            break;
+          }
+          if (closingLine.test(nextLine)) {
+            regionEnd = nextEnd;
+            break;
+          }
+          cursor = nextEnd;
+        }
+        protectedRegions.push({ start: fenceStart, end: regionEnd });
         index = regionEnd;
         continue;
       }
