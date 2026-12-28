@@ -2,6 +2,7 @@ import http from 'http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WeChatAPIClient } from '../src/lib/api-client';
 import { formatErrorWithHints } from '../src/lib/error-hints';
+import { WeChatRejectedError } from '../src/lib/write-outcome';
 
 const servers: http.Server[] = [];
 
@@ -55,7 +56,35 @@ describe('formatErrorWithHints', () => {
   it('uses generalized mp.weixin.qq.com IP whitelist URL without hardcoded AppID', () => {
     const out = formatErrorWithHints('invalid ip (40164) not in whitelist');
     expect(out).toContain('https://mp.weixin.qq.com/');
+    expect(out).toContain('设置与开发 → 基本配置 → IP白名单');
+    expect(out).toContain('分流代理');
+    expect(out).toContain('wechat-pub doctor');
     expect(out).not.toContain('wx1ef3c52fafa09019');
+    expect(out).not.toContain('undefined');
+  });
+
+  it('includes extracted rejected IP and split-tunnel proxy guidance for 40164', () => {
+    const error = new WeChatRejectedError('Get access token', 40164, { rejectedIp: '203.0.113.10' });
+    const fromMessage = formatErrorWithHints(error.message);
+    expect(fromMessage).toContain('203.0.113.10');
+    expect(fromMessage).toContain('设置与开发 → 基本配置 → IP白名单');
+    expect(fromMessage).toContain('https://mp.weixin.qq.com/');
+    expect(fromMessage).toContain('分流代理');
+    expect(fromMessage).toContain('api.weixin.qq.com');
+
+    const fromContext = formatErrorWithHints(
+      'Get access token: WeChat rejected the request (code 40164).',
+      { rejectedIp: '::ffff:203.0.113.10' },
+    );
+    expect(fromContext).toContain('::ffff:203.0.113.10');
+    expect(fromContext).toContain('设置与开发 → 基本配置 → IP白名单');
+
+    const invalidContext = formatErrorWithHints(
+      'Get access token: WeChat rejected the request (code 40164).',
+      { rejectedIp: '<script>evil</script>' },
+    );
+    expect(invalidContext).not.toContain('<script>');
+    expect(invalidContext).toContain('wechat-pub doctor');
   });
 });
 
