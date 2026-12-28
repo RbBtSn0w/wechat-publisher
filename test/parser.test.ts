@@ -204,6 +204,28 @@ test('normalizeJekyllMarkdown strips standalone and inline Liquid raw/endraw tag
   ].join('\n'));
 });
 
+test('normalizeJekyllMarkdown preserves Liquid tags in container-nested fences and inline code next to unprotected tags', () => {
+  const listNested = [
+    '- ```liquid',
+    '  {% raw %}',
+    '  literal',
+    '  {% endraw %}',
+    '  ```',
+  ].join('\n');
+  expect(normalizeJekyllMarkdown(listNested)).toBe(listNested);
+
+  const quoteNested = [
+    '> ```liquid',
+    '> {% raw %}',
+    '> literal',
+    '> {% endraw %}',
+    '> ```',
+  ].join('\n');
+  expect(normalizeJekyllMarkdown(quoteNested)).toBe(quoteNested);
+
+  expect(normalizeJekyllMarkdown('`{% raw %}` {% endraw %}')).toBe('`{% raw %}` ');
+});
+
 test('findUnsupportedMarkdown reports footnotes and GFM alerts but ignores code examples', () => {
   const diagnostics = findUnsupportedMarkdown([
     '> [!WARNING]',

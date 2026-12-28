@@ -57,10 +57,22 @@ export function normalizeJekyllMarkdown(markdown: string): string {
   const withoutLinkAttrs = replaceSourceRegions(markdown, edits);
 
   // Strip Jekyll Liquid raw/endraw wrapper tags outside code regions so they
-  // are not rendered as literal prose in WeChat HTML.
+  // are not rendered as literal prose in WeChat HTML. Check the unmasked source
+  // before removing a whole line so masked inline code is never consumed.
   const rawVisible = maskProtectedRegions(withoutLinkAttrs);
-  const rawEdits = [...rawVisible.matchAll(/(?:^[ \t]*\{%-?[ \t]*(?:raw|endraw)[ \t]*-?%\}[ \t]*(?:\r?\n|$)|\{%-?[ \t]*(?:raw|endraw)[ \t]*-?%\})/gm)]
-    .map(match => ({ start: match.index!, end: match.index! + match[0].length, replacement: '' }));
+  const rawEdits = [...rawVisible.matchAll(/\{%-?[ \t]*(?:raw|endraw)[ \t]*-?%\}/g)].map(match => {
+    const tagStart = match.index!;
+    const tagEnd = tagStart + match[0].length;
+    const lineStart = withoutLinkAttrs.lastIndexOf('\n', tagStart - 1) + 1;
+    const nextNewline = withoutLinkAttrs.indexOf('\n', tagEnd);
+    const lineEnd = nextNewline < 0 ? withoutLinkAttrs.length : nextNewline + 1;
+    const onlyWhitespaceBefore = /^[ \t]*$/.test(withoutLinkAttrs.slice(lineStart, tagStart));
+    const onlyWhitespaceAfter = /^[ \t]*\r?\n?$/.test(withoutLinkAttrs.slice(tagEnd, lineEnd));
+    if (onlyWhitespaceBefore && onlyWhitespaceAfter) {
+      return { start: lineStart, end: lineEnd, replacement: '' };
+    }
+    return { start: tagStart, end: tagEnd, replacement: '' };
+  });
   return replaceSourceRegions(withoutLinkAttrs, rawEdits);
 }
 
