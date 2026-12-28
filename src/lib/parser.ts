@@ -54,7 +54,14 @@ export function normalizeJekyllMarkdown(markdown: string): string {
   // understand. Remove them while preserving the Markdown link itself.
   const visible = maskProtectedRegions(markdown);
   const edits = [...visible.matchAll(/(\]\([^\n]*?\))\{:[^}\n]+\}/g)].map(match => ({ start: match.index! + match[1].length, end: match.index! + match[0].length, replacement: '' }));
-  return replaceSourceRegions(markdown, edits);
+  const withoutLinkAttrs = replaceSourceRegions(markdown, edits);
+
+  // Strip Jekyll Liquid raw/endraw wrapper tags outside code regions so they
+  // are not rendered as literal prose in WeChat HTML.
+  const rawVisible = maskProtectedRegions(withoutLinkAttrs);
+  const rawEdits = [...rawVisible.matchAll(/(?:^[ \t]*\{%-?[ \t]*(?:raw|endraw)[ \t]*-?%\}[ \t]*(?:\r?\n|$)|\{%-?[ \t]*(?:raw|endraw)[ \t]*-?%\})/gm)]
+    .map(match => ({ start: match.index!, end: match.index! + match[0].length, replacement: '' }));
+  return replaceSourceRegions(withoutLinkAttrs, rawEdits);
 }
 
 export function findUnsupportedMarkdown(markdown: string, sourcePath?: string): ConversionDiagnostic[] {

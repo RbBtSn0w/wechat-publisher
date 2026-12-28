@@ -166,6 +166,44 @@ test('normalizeJekyllMarkdown removes presentation attributes from links', () =>
     .toBe('[link](/docs)');
 });
 
+test('normalizeJekyllMarkdown strips standalone and inline Liquid raw/endraw tags outside code regions', () => {
+  const input = [
+    '{% raw %}',
+    '```yaml',
+    'token: ${{ github.token }}',
+    '```',
+    '{% endraw %}',
+    '',
+    '{%- raw -%}',
+    'Inline value: {% raw %}${{ github.token }}{% endraw %}',
+    '{%- endraw -%}',
+    '',
+    'Keep `{% raw %}` and `{% endraw %}` in inline code.',
+    '',
+    '```liquid',
+    '{% raw %}',
+    'literal',
+    '{% endraw %}',
+    '```',
+  ].join('\n');
+
+  expect(normalizeJekyllMarkdown(input)).toBe([
+    '```yaml',
+    'token: ${{ github.token }}',
+    '```',
+    '',
+    'Inline value: ${{ github.token }}',
+    '',
+    'Keep `{% raw %}` and `{% endraw %}` in inline code.',
+    '',
+    '```liquid',
+    '{% raw %}',
+    'literal',
+    '{% endraw %}',
+    '```',
+  ].join('\n'));
+});
+
 test('findUnsupportedMarkdown reports footnotes and GFM alerts but ignores code examples', () => {
   const diagnostics = findUnsupportedMarkdown([
     '> [!WARNING]',
