@@ -128,7 +128,8 @@ jobs:
           node "$helper" seal "$preview"
           PREVIEW_VERSION="$(cat "$preview/version.txt")" node "$tools/scripts/package-smoke.mjs" "$preview/pr-preview.tgz"
           node "$helper" verify "$preview"
-          ARTIFACT_ID=99999999999999 node "$helper" card "$preview" > "$preview/card.md"
+          ARTIFACT_ID=99999999999999 node "$helper" card "$preview" > "$preview/card-artifact.md"
+          ARTIFACT_ID=99999999999999 node "$helper" card-direct "$preview" > "$preview/card-direct.md"
       - name: Upload verified preview
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -140,7 +141,7 @@ jobs:
       - name: Show verification commands
         env:
           ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
-        run: sed "s/99999999999999/$ARTIFACT_ID/g" "$RUNNER_TEMP/pr-preview/card.md" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: sed "s/99999999999999/$ARTIFACT_ID/g" "$RUNNER_TEMP/pr-preview/card-artifact.md" | tee -a "$GITHUB_STEP_SUMMARY"
 
   pr-preview-comment:
     name: Update the PR preview card
@@ -153,6 +154,7 @@ jobs:
       queue: max
     permissions:
       actions: read
+      contents: write
       pull-requests: write
     steps:
       - name: Locate the successful upload
@@ -272,11 +274,20 @@ jobs:
             if (createHash('sha256').update(bytes).digest('hex') !== receipt.sha256) {
               throw new Error('Downloaded PR package checksum does not match');
             }
-            const archiveMarker = '<!-- pr-preview-artifact -->';
-            const panel = fs.readFileSync(path.join(directory, 'card.md'), 'utf8')
-              .replaceAll('99999999999999', ARTIFACT_ID);
-            if (!panel.startsWith(archiveMarker + '\n')) throw new Error('Preview archive panel is missing');
-            let body = marker + '\n' + panel;
+            const releaseTag = 'pr-preview';
+            const assetPattern = /^wechat-publisher-pr-([1-9]\d*)-([a-f0-9]{7})\.tgz$/;
+            const assetName = 'wechat-publisher-pr-' + PR_NUMBER + '-' + PR_HEAD.slice(0, 7) + '.tgz';
+            const assetMatch = assetPattern.exec(assetName);
+            if (!assetMatch || assetMatch[1] !== String(issue_number)) {
+              throw new Error('Unexpected PR preview asset name: ' + assetName);
+            }
+            const directMarker = '<!-- direct-preview:' + PR_HEAD + ' -->';
+            const body = fs.readFileSync(path.join(directory, 'card-direct.md'), 'utf8')
+              .replaceAll('99999999999999', ARTIFACT_ID)
+              .trimEnd();
+            if (!body.startsWith(marker + '\n' + directMarker + '\n')) {
+              throw new Error('Preview direct card is missing');
+            }
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,
             });
@@ -289,9 +300,62 @@ jobs:
               return;
             }
             if (existing?.body.includes(publishedMarker)) {
-              const boundary = existing.body.indexOf('\n' + archiveMarker);
-              if (boundary < 0) return;
-              body = existing.body.slice(0, boundary) + '\n' + panel;
+              core.notice('The current head already has a verified registry card.');
+              return;
+            }
+            let release;
+            try {
+              const res = await github.rest.repos.getReleaseByTag({ owner, repo, tag: releaseTag });
+              release = res.data;
+            } catch (error) {
+              if (error?.status !== 404) throw error;
+              try {
+                const res = await github.rest.repos.createRelease({
+                  owner,
+                  repo,
+                  tag_name: releaseTag,
+                  name: 'PR Dev Previews',
+                  body: 'Rolling pre-release hosting temporary tarballs for open pull requests. Assets are removed automatically when PRs update or close.',
+                  prerelease: true,
+                  draft: false,
+                });
+                release = res.data;
+              } catch (createError) {
+                if (createError?.status !== 422) throw createError;
+                const res = await github.rest.repos.getReleaseByTag({ owner, repo, tag: releaseTag });
+                release = res.data;
+              }
+            }
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
+              owner, repo, release_id: release.id, per_page: 100,
+            });
+            const sameNameAssets = [];
+            const staleAssets = [];
+            for (const asset of assets) {
+              const m = assetPattern.exec(asset.name);
+              if (!m || m[1] !== String(issue_number)) continue;
+              if (asset.name === assetName) {
+                sameNameAssets.push(asset);
+              } else {
+                staleAssets.push(asset);
+              }
+            }
+            for (const asset of sameNameAssets) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id: release.id,
+              name: assetName,
+              data: bytes,
+              headers: {
+                'content-type': 'application/gzip',
+                'content-length': bytes.length,
+              },
+            });
+            for (const asset of staleAssets) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
             }
             if (existing?.body === body) return;
             if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });

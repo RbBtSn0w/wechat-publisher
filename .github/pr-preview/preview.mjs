@@ -5,6 +5,32 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import {
+  CARD_MARKER,
+  PREVIEW_ASSET_RE,
+  PR_PREVIEW_RELEASE_TAG,
+  checksumVerifyCommand,
+  isPreviewAssetForPr,
+  previewAssetName,
+  renderArtifactPanel,
+  renderDirectPreviewCard,
+  renderExpiredPreviewCard,
+  renderReleasedPreviewCard,
+} from './card.mjs';
+
+export {
+  CARD_MARKER,
+  PREVIEW_ASSET_RE,
+  PR_PREVIEW_RELEASE_TAG,
+  checksumVerifyCommand,
+  isPreviewAssetForPr,
+  previewAssetName,
+  renderArtifactPanel,
+  renderDirectPreviewCard,
+  renderExpiredPreviewCard,
+  renderReleasedPreviewCard,
+};
+
 export const archive = 'pr-preview.tgz';
 export const npmRegistry = 'https://registry.npmjs.org';
 export const mirrorRegistry = 'https://npm.pkg.github.com';
@@ -90,85 +116,50 @@ export function verify(dir, expected, publication = false) {
   return { ...receipt, integrity: 'sha512-' + digest(bytes, 'sha512', 'base64') };
 }
 
-function installedHint(source, { setup = '', check = '' } = {}) {
-  return [
-    '### Try this exact CLI', '',
-    '```bash', setup, check,
-    'npm exec --yes --ignore-scripts --package=' + source + ' -- wechat-pub --version',
-    '```', '',
-    '### Install or switch to this exact CLI', '',
-    '```bash', check,
-    'npm install -g --ignore-scripts ' + source + ' &&',
-    'wechat-pub --version',
-    '```', '',
-  ];
-}
-
-export function card(receipt, artifactId, repo, { npm, mirror } = {}) {
+export function card(receipt, artifactId, repo, { npm, mirror, direct = false } = {}) {
   assert(/^[1-9][0-9]*$/.test(artifactId) && /^[\w.-]+\/[\w.-]+$/.test(repo));
-  const root = 'https://github.com/' + repo;
-  const artifact = root + '/actions/runs/' + receipt.runId + '/artifacts/' + artifactId;
-  const spec = receipt.name + '@' + receipt.version;
-  const lines = [];
+  const serverUrl = process.env.GITHUB_SERVER_URL || 'https://github.com';
+  const root = serverUrl + '/' + repo;
+  const artifactUrl = root + '/actions/runs/' + receipt.runId + '/artifacts/' + artifactId;
+  const artifactName = 'pr-preview-' + receipt.pr + '-' + receipt.head + '-attempt-' + receipt.attempt;
   if (npm?.available || mirror?.available) {
-    const registryStatus = [
-      ...(npm?.available ? ['npmjs'] : []), ...(mirror?.available ? ['GitHub Packages'] : []),
-    ].join(' and ');
-    lines.push(
-      '## Registry preview · `' + spec + '`', '',
-      'Verified exact version on ' + registryStatus + '. Archive SHA-256 `' + receipt.sha256 + '`.', '',
-      '| Registry | Exact version with verified integrity | `next` at read-back |',
-      '| --- | --- | --- |',
-    );
-    if (npm?.available) lines.push('| npmjs | `' + spec + '` | ' + (npm.next ? 'Pointed here' : 'Unconfirmed') + ' |');
-    if (mirror?.available) lines.push('| GitHub Packages | `' + spec + '` | ' + (mirror.next ? 'Pointed here' : 'Unconfirmed') + ' |');
-    lines.push('');
-    if (npm?.available) lines.push(...installedHint(spec));
-    if (mirror?.available && !npm?.available) {
-      lines.push(
-        'Set `GH_PACKAGES_TOKEN` with `read:packages` to fetch the exact package from GitHub Packages.',
-        'The temporary config applies to the fetch only. Dependencies install from npmjs.', '',
-        ...installedHint('"$preview_dir/$preview_file"', { setup: [
-          'preview_dir="$(mktemp -d)" &&',
-          'preview_config="$(mktemp)" &&',
-          "printf '%s\\n' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' > \"$preview_config\" &&",
-          'preview_file="$(npm pack --ignore-scripts --registry=https://npm.pkg.github.com --pack-destination="$preview_dir" --userconfig="$preview_config" ' + spec + ')" &&',
-          'rm -f "$preview_config" &&',
-        ].join('\n') }),
-      );
-    }
-    if (npm?.next) {
-      lines.push('### Follow the moving channel', '',
-        'On npmjs, `wechat-pub update --dev` follows the shared `next` tag. Another PR may move the tag.', '');
-    } else {
-      lines.push('The repository-wide `next` tag can move when another PR preview is published.', '');
-    }
+    return renderReleasedPreviewCard({
+      repository: repo,
+      version: receipt.version,
+      headSha: receipt.head,
+      runId: receipt.runId,
+      attempt: receipt.attempt,
+      artifactId,
+      sha256: receipt.sha256,
+      npmAvailable: Boolean(npm?.available),
+      npmNext: Boolean(npm?.next),
+      mirrorAvailable: Boolean(mirror?.available),
+      mirrorNext: Boolean(mirror?.next),
+      serverUrl,
+    });
   }
-  lines.push(
-    '<!-- pr-preview-artifact -->',
-    '## PR preview archive · `' + spec + '`', '',
-    'Commit [`' + receipt.head + '`](' + root + '/commit/' + receipt.head + ')',
-    ' · [CI run ' + receipt.runId + '](' + root + '/actions/runs/' + receipt.runId + ')',
-    ' · packaging attempt `' + receipt.attempt + '` · artifact `' + artifactId + '`', '',
-  );
-  lines.push(receipt.baseline === null
-    ? 'Stable npm latest could not be verified for this archive. It is available for local verification.'
-    : 'Stable npm latest at the time of packaging was `' + receipt.baseline + '`.', '');
-  const check = "printf '%s  %s\\n' '" + receipt.sha256 + "' \"$preview_dir/" + archive + "\" | shasum -a 256 -c -";
-  lines.push(
-    '### Download and verify the archive', '',
-    '[Download the ZIP](' + artifact + ') (14-day retention). A signed-in GitHub account with repository access is required.', '',
-    '```bash',
-    'preview_dir="$(mktemp -d)"',
-    'gh api repos/' + repo + '/actions/artifacts/' + artifactId + '/zip > "$preview_dir/preview.zip" &&',
-    '  unzip -q "$preview_dir/preview.zip" -d "$preview_dir" &&',
-    '  (cd "$preview_dir" && printf \'%s  %s\\n\' \''
-      + receipt.sha256 + '\' \'' + archive + '\' | shasum -a 256 -c -)',
-    '```', '',
-    'SHA-256 `' + receipt.sha256 + '`', '',
-    ...installedHint('"$preview_dir/' + archive + '"', { check: check + ' &&' }),
-  );
-  return lines.join('\n');
+  const base = {
+    repository: repo,
+    prNumber: receipt.pr,
+    version: receipt.version,
+    headSha: receipt.head,
+    stableBaseline: receipt.baseline ?? undefined,
+    runId: receipt.runId,
+    attempt: receipt.attempt,
+    artifactId,
+    artifactName,
+    artifactUrl,
+    sha256: receipt.sha256,
+    serverUrl,
+  };
+  if (direct) {
+    const assetName = previewAssetName(receipt.pr, receipt.head);
+    return renderDirectPreviewCard({
+      ...base,
+      downloadUrl: root + '/releases/download/' + PR_PREVIEW_RELEASE_TAG + '/' + assetName,
+    });
+  }
+  return renderArtifactPanel(base);
 }
 
 function actionIdentity() {
@@ -206,8 +197,13 @@ async function main([command, dir]) {
   } else if (command === 'card') {
     const receipt = verify(dir, actionIdentity());
     console.log(card(receipt, process.env.ARTIFACT_ID, process.env.GITHUB_REPOSITORY));
+  } else if (command === 'card-direct') {
+    const receipt = verify(dir, actionIdentity());
+    console.log(
+      card(receipt, process.env.ARTIFACT_ID, process.env.GITHUB_REPOSITORY, { direct: true }),
+    );
   } else {
-    throw new Error('Expected prepare, seal, verify, or card');
+    throw new Error('Expected prepare, seal, verify, card, or card-direct');
   }
 }
 
