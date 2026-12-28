@@ -1,11 +1,12 @@
 import fs from 'fs';
+import { isIP } from 'node:net';
 import path from 'path';
 import axios from 'axios';
 import dotenv from 'dotenv';
 import { loadConfig } from '../lib/config';
 import { getCacheDir, getStateDir } from '../lib/constants';
 import { WeChatAPIClient } from '../lib/api-client';
-import { formatErrorWithHints } from '../lib/error-hints';
+import { ErrorHintContext, formatErrorWithHints } from '../lib/error-hints';
 import { WeChatRejectedError } from '../lib/write-outcome';
 import { AppConfig } from '../types';
 
@@ -13,6 +14,18 @@ export const REQUIRED_NODE_VERSION = '22.14.0';
 export const WECHAT_IP_WHITELIST_URL = 'https://mp.weixin.qq.com/';
 export const KROKI_HEALTH_URL = 'https://kroki.io/health';
 export const EGRESS_IP_URL = 'https://api.ipify.org?format=json';
+export const EGRESS_IP_ENDPOINTS: readonly string[] = [
+  'https://4.ipw.cn',
+  'https://api.ip.sb/ip',
+  EGRESS_IP_URL,
+  'https://ifconfig.me/ip',
+];
+
+const PROXY_ENV_KEYS = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'] as const;
+
+export function detectProxyEnvVars(env: NodeJS.ProcessEnv): string[] {
+  return PROXY_ENV_KEYS.filter(key => typeof env[key] === 'string' && env[key]!.trim() !== '');
+}
 
 export type DoctorCheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
 
@@ -68,8 +81,8 @@ export function isNodeVersionSupported(version: string, minimum = REQUIRED_NODE_
   return true;
 }
 
-function extractHintBlock(message: string): string | undefined {
-  const formatted = formatErrorWithHints(message);
+function extractHintBlock(message: string, context?: ErrorHintContext): string | undefined {
+  const formatted = formatErrorWithHints(message, context);
   const firstLine = `\n❌ Error: ${message}`;
   if (formatted === firstLine) return undefined;
   return formatted.slice(firstLine.length).trim();
@@ -180,18 +193,42 @@ function loadConfigQuietly(configPath?: string): AppConfig {
   }
 }
 
-async function defaultFetchEgressIp(): Promise<string> {
-  const response = await axios.get<{ ip?: unknown } | string>(EGRESS_IP_URL, {
-    timeout: 3000,
-  });
-  const data = response.data;
-  if (typeof data === 'object' && data !== null && typeof data.ip === 'string' && data.ip.trim()) {
-    return data.ip.trim();
+function parseEgressIpPayload(data: unknown): string | undefined {
+  const raw =
+    typeof data === 'object' && data !== null && typeof (data as { ip?: unknown }).ip === 'string'
+      ? (data as { ip: string }).ip
+      : typeof data === 'string'
+        ? data
+        : undefined;
+  const candidate = raw?.trim();
+  if (candidate && isIP(candidate) !== 0) {
+    return candidate;
   }
-  if (typeof data === 'string' && data.trim()) {
-    return data.trim();
+  return undefined;
+}
+
+export async function defaultFetchEgressIp(
+  endpoints: readonly string[] = EGRESS_IP_ENDPOINTS,
+): Promise<string> {
+  const failures: string[] = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await axios.get<{ ip?: unknown } | string>(endpoint, {
+        timeout: 3000,
+      });
+      const ip = parseEgressIpPayload(response.data);
+      if (ip) {
+        return ip;
+      }
+      failures.push(`${endpoint}: invalid IP response`);
+    } catch (error: unknown) {
+      const code = getErrorCode(error);
+      const reason = code ?? (error instanceof Error ? error.message : 'request failed');
+      failures.push(`${endpoint}: ${reason}`);
+    }
   }
-  throw new Error('Empty IP response');
+  const detail = failures.length > 0 ? failures[failures.length - 1] : 'no endpoints configured';
+  throw new Error(`All egress IP endpoints failed (${detail})`);
 }
 
 async function defaultCheckWeChatToken(config: AppConfig): Promise<void> {
@@ -316,6 +353,11 @@ export async function runDoctor(
       details: { ipWhitelistUrl: WECHAT_IP_WHITELIST_URL },
     });
   } else {
+    const proxyEnvVars = detectProxyEnvVars(env);
+    const proxyHint =
+      proxyEnvVars.length > 0
+        ? `Proxy environment detected (${proxyEnvVars.join(', ')}). Egress IP detection may be affected by proxy routing; the authoritative IP is the one reported by WeChat on 40164.`
+        : undefined;
     try {
       const ip = await fetchEgressIp();
       checks.push({
@@ -323,7 +365,12 @@ export async function runDoctor(
         name: 'Public egress IP',
         status: 'pass',
         summary: `Public egress IP: ${ip} (WeChat MP IP whitelist: ${WECHAT_IP_WHITELIST_URL})`,
-        details: { ip, ipWhitelistUrl: WECHAT_IP_WHITELIST_URL },
+        details: {
+          ip,
+          ipWhitelistUrl: WECHAT_IP_WHITELIST_URL,
+          ...(proxyEnvVars.length > 0 ? { proxyEnvVars } : {}),
+        },
+        ...(proxyHint ? { hint: proxyHint } : {}),
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -332,7 +379,11 @@ export async function runDoctor(
         name: 'Public egress IP',
         status: 'warn',
         summary: `Could not detect public egress IP (${message}). Whitelist console: ${WECHAT_IP_WHITELIST_URL}`,
-        details: { ipWhitelistUrl: WECHAT_IP_WHITELIST_URL },
+        details: {
+          ipWhitelistUrl: WECHAT_IP_WHITELIST_URL,
+          ...(proxyEnvVars.length > 0 ? { proxyEnvVars } : {}),
+        },
+        ...(proxyHint ? { hint: proxyHint } : {}),
       });
     }
   }
@@ -403,7 +454,8 @@ export async function runDoctor(
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         const errcode = error instanceof WeChatRejectedError ? error.errcode : undefined;
-        const hint = extractHintBlock(message);
+        const rejectedIp = error instanceof WeChatRejectedError ? error.rejectedIp : undefined;
+        const hint = extractHintBlock(message, { rejectedIp });
         checks.push({
           id: 'wechat_token',
           name: tokenCheckName,
@@ -412,6 +464,7 @@ export async function runDoctor(
           details: {
             credentialsConfigured: true,
             ...(errcode !== undefined ? { errcode } : {}),
+            ...(rejectedIp ? { rejectedIp } : {}),
             ...(config.credentialSource ? { credentialSource: config.credentialSource } : {}),
           },
           ...(hint ? { hint } : {}),

@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WeChatAPIClient } from '../src/lib/api-client';
 import { WeChatRejectedError } from '../src/lib/write-outcome';
 import {
+  defaultFetchEgressIp,
   doctorCommand,
+  EGRESS_IP_ENDPOINTS,
   isNodeVersionSupported,
   runDoctor,
   WECHAT_IP_WHITELIST_URL,
@@ -38,6 +40,10 @@ describe('runDoctor & doctorCommand', () => {
     delete process.env.WECHAT_APP_SECRET;
     delete process.env.APP_ID;
     delete process.env.APP_SECRET;
+    delete process.env.HTTP_PROXY;
+    delete process.env.HTTPS_PROXY;
+    delete process.env.http_proxy;
+    delete process.env.https_proxy;
 
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-doctor-test-'));
     cacheDir = path.join(tempDir, 'cache');
@@ -298,8 +304,8 @@ describe('runDoctor & doctorCommand', () => {
     expect(okReport.checks.find(c => c.id === 'wechat_token')?.status).toBe('pass');
     expect(tokenSpy).toHaveBeenCalledTimes(1);
 
-    // 2. 40164 IP whitelist error
-    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError('Get access token', 40164));
+    // 2. 40164 IP whitelist error with rejectedIp
+    tokenSpy.mockRejectedValueOnce(new WeChatRejectedError('Get access token', 40164, { rejectedIp: '203.0.113.10' }));
     const ipReport = await runDoctor(
       { config: configPath, checkToken: true },
       {
@@ -311,7 +317,10 @@ describe('runDoctor & doctorCommand', () => {
     const ipTokenCheck = ipReport.checks.find(c => c.id === 'wechat_token');
     expect(ipTokenCheck?.status).toBe('fail');
     expect(ipTokenCheck?.details?.errcode).toBe(40164);
+    expect(ipTokenCheck?.details?.rejectedIp).toBe('203.0.113.10');
     expect(ipTokenCheck?.summary).toContain('40164');
+    expect(ipTokenCheck?.hint).toContain('203.0.113.10');
+    expect(ipTokenCheck?.hint).toContain('设置与开发 → 基本配置 → IP白名单');
     expect(ipTokenCheck?.hint).toContain(WECHAT_IP_WHITELIST_URL);
 
     // 3. 40125 invalid AppSecret error
@@ -330,6 +339,44 @@ describe('runDoctor & doctorCommand', () => {
     expect(secretTokenCheck?.summary).toContain('40125');
     expect(secretTokenCheck?.hint).toContain('unset WECHAT_APP_SECRET');
     expect(JSON.stringify(secretReport)).not.toContain('wx-test-secret');
+  });
+
+  it('falls back across egress IP endpoints on network errors and invalid IP payloads', async () => {
+    const getSpy = vi.spyOn(axios, 'get');
+    getSpy
+      .mockRejectedValueOnce(new Error('TLS disconnect'))
+      .mockResolvedValueOnce({ data: '<html>error page</html>' })
+      .mockResolvedValueOnce({ data: { ip: '203.0.113.42' } });
+
+    const ip = await defaultFetchEgressIp([
+      'https://primary.example',
+      'https://html.example',
+      'https://fallback.example',
+    ]);
+    expect(ip).toBe('203.0.113.42');
+    expect(getSpy).toHaveBeenCalledTimes(3);
+
+    expect(EGRESS_IP_ENDPOINTS.length).toBeGreaterThanOrEqual(2);
+    expect(EGRESS_IP_ENDPOINTS).toContain('https://api.ipify.org?format=json');
+  });
+
+  it('warns on proxy environment variables during egress IP check without leaking proxy values', async () => {
+    const report = await runDoctor(
+      {},
+      {
+        env: { HTTPS_PROXY: 'http://user:supersecret@127.0.0.1:7890' },
+        fetchEgressIp: async () => '203.0.113.10',
+        probeKroki: async () => {},
+      },
+    );
+
+    const egressCheck = report.checks.find(c => c.id === 'egress_ip');
+    expect(egressCheck?.status).toBe('pass');
+    expect(egressCheck?.details?.proxyEnvVars).toEqual(['HTTPS_PROXY']);
+    expect(egressCheck?.hint).toContain('HTTPS_PROXY');
+    expect(egressCheck?.hint).toContain('40164');
+    expect(JSON.stringify(report)).not.toContain('supersecret');
+    expect(JSON.stringify(report)).not.toContain('127.0.0.1:7890');
   });
 
   it('treats unreachable egress IP and Kroki as warnings rather than hard failures', async () => {
