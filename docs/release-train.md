@@ -14,9 +14,14 @@ commit SHA exemptions are permitted.
 ## PR preview artifacts
 
 After CI passes on a PR to `main`, the PR preview job packs and tests the exact
-head. Download the immutable artifact from the Actions summary or the same-repository
-PR Conversation card, compare its SHA-256, and follow the exact-version commands.
-Fork reviewers use the Actions summary. The archive is retained for 14 days.
+head. For same-repository PRs, the preview tarball is also uploaded to the rolling
+`pr-preview` GitHub Pre-release so reviewers can run or install it directly with a
+single `npm exec` / `npm install -g` command (no GitHub login or ZIP extraction
+needed). When a PR updates, stale assets for that PR are deleted after the new
+upload succeeds; when a PR closes or is merged, `pr-preview-cleanup.yml` removes
+its rolling preview asset and marks the sticky PR comment expired. The immutable
+Actions artifact (with SHA-256 verification) remains available for 14 days for
+offline verification and fork PRs (via the Actions summary).
 
 The archive is distributed independently of stable releases and preview registries.
 A fresh install still resolves runtime dependencies through its configured registry
