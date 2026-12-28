@@ -14,12 +14,24 @@ export interface WeChatRejectedErrorOptions {
   rejectedIp?: string;
 }
 
+function isTrimPunctuation(ch: string): boolean {
+  return ch === '.' || ch === ';' || ch === '!' || ch === '?';
+}
+
+function trimTokenPunctuation(token: string): string {
+  let start = 0;
+  let end = token.length;
+  while (start < end && isTrimPunctuation(token[start])) start += 1;
+  while (end > start && isTrimPunctuation(token[end - 1])) end -= 1;
+  return token.slice(start, end);
+}
+
 export function extractRejectedIp(errmsg: unknown): string | undefined {
   if (typeof errmsg !== 'string' || errmsg.trim() === '') return undefined;
   const tokens = errmsg.split(/[\s,()[\]{}"'<>]+/);
   for (const raw of tokens) {
     // Strip sentence punctuation without touching ':' so IPv6 addresses remain intact.
-    const candidate = raw.replace(/^[.;!?]+|[.;!?]+$/g, '');
+    const candidate = trimTokenPunctuation(raw);
     if (candidate && isIP(candidate) !== 0) {
       return candidate;
     }

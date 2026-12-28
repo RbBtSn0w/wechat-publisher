@@ -75,6 +75,16 @@ test('extracts IPv6 and IPv6-mapped IPv4 from 40164 errmsg and prefers first val
   expect(extractRejectedIp('invalid ip ::ffff:203.0.113.10, not in whitelist')).toBe('::ffff:203.0.113.10');
   expect(extractRejectedIp('invalid ip 203.0.113.10 ipv6 ::ffff:203.0.113.10, not in whitelist')).toBe('203.0.113.10');
   expect(extractRejectedIp('invalid ip [2001:db8::1].')).toBe('2001:db8::1');
+  expect(extractRejectedIp('invalid ip 203.0.113.10...')).toBe('203.0.113.10');
+  expect(extractRejectedIp('...203.0.113.10;!?')).toBe('203.0.113.10');
+});
+
+test('trims token punctuation in linear time on long repeated punctuation', () => {
+  const start = performance.now();
+  const result = extractRejectedIp(`invalid ip x${'.'.repeat(40_000)}x`);
+  const elapsedMs = performance.now() - start;
+  expect(result).toBeUndefined();
+  expect(elapsedMs).toBeLessThan(200);
 });
 
 test('rejects malformed or untrusted 40164 errmsg payloads cleanly', () => {
