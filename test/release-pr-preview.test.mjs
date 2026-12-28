@@ -137,6 +137,23 @@ test('registry read-back avoids re-publishing known or ambiguous versions', asyn
   assert.deepEqual(calls, ['write']);
 });
 
+function bashBlocks(markdown) {
+  return [...markdown.matchAll(/```bash\n([\s\S]*?)\n```/g)].map(match => match[1]);
+}
+
+function assertRevertSeparated(markdown, label) {
+  for (const block of bashBlocks(markdown)) {
+    const installsPreview = /pr-preview|\$preview_file|pr-preview\.tgz|-dev\.pr/.test(block);
+    if (installsPreview) {
+      assert.doesNotMatch(block, /@latest/, label + ' must keep @latest revert outside preview install block');
+    }
+  }
+  assert.ok(
+    bashBlocks(markdown).some(block => block.includes('@latest')),
+    label + ' should include a separate revert code block',
+  );
+}
+
 test('cards present exact commands and per-registry state', t => {
   const { pack } = archiveFixture(t);
   const artifactReceipt = pack({ name, version }, { baseline: null });
@@ -149,17 +166,19 @@ test('cards present exact commands and per-registry state', t => {
   assert.match(artifactPanel, /npm install -g --ignore-scripts @rbbtsn0w\/wechat-publisher@latest/);
   assert.match(artifactPanel, /\/actions\/runs\/7\/artifacts\/123/);
   assert(artifactPanel.includes(artifactReceipt.sha256) && artifactPanel.includes(head));
+  assertRevertSeparated(artifactPanel, 'artifact panel');
 
   const directReceipt = pack({ name, version }, { baseline: '2.1.4' });
   const directCard = card(directReceipt, '123', repo, { direct: true });
   const downloadUrl =
     'https://github.com/' + repo + '/releases/download/' + PR_PREVIEW_RELEASE_TAG + '/wechat-publisher-pr-89-0123456.tgz';
   assert(directCard.startsWith(CARD_MARKER + '\n<!-- direct-preview:' + head + ' -->\n'));
-  assert(directCard.includes('npm exec --yes --ignore-scripts --package=' + downloadUrl + ' -- wechat-pub --version'));
-  assert(directCard.includes('npm install -g --ignore-scripts ' + downloadUrl));
+  assert(directCard.includes('npm exec --yes --ignore-scripts --allow-remote=root --package=' + downloadUrl + ' -- wechat-pub --version'));
+  assert(directCard.includes('npm install -g --ignore-scripts --allow-remote=root ' + downloadUrl));
   assert(directCard.includes('npm install -g --ignore-scripts @rbbtsn0w/wechat-publisher@latest'));
   assert(directCard.includes('gh workflow run pr-preview-publish.yml --ref main -f source_run_id=7 -f npmjs=true'));
-  assert(directCard.indexOf('npm exec --yes --ignore-scripts --package=') < directCard.indexOf('<details>'));
+  assert(directCard.indexOf('npm exec --yes --ignore-scripts --allow-remote=root --package=') < directCard.indexOf('<details>'));
+  assertRevertSeparated(directCard, 'direct card');
 
   const expiredMerged = renderExpiredPreviewCard({ repository: repo, headSha: head, merged: true });
   assert(expiredMerged.startsWith(CARD_MARKER + '\n<!-- pr-preview-expired -->\n'));
@@ -180,10 +199,12 @@ test('cards present exact commands and per-registry state', t => {
   assert(npm.indexOf('Quick try') < npm.indexOf('<details>'));
   assert.match(npm, /Unconfirmed/);
   assert.doesNotMatch(npm, /read:packages/);
+  assertRevertSeparated(npm, 'npm released card');
   assert.match(mirror, /### PR dev preview \(published to GitHub Packages\)/);
   assert.match(mirror, /npm pack --ignore-scripts --registry=https:\/\/npm\.pkg\.github\.com/);
   assert.match(mirror, /read:packages/);
   assert.match(mirror, /Pointed here/);
+  assertRevertSeparated(mirror, 'mirror released card');
   assert.match(both, /\*\*npm\*\*[\s\S]+\*\*GitHub Packages\*\*/);
 });
 
@@ -290,17 +311,25 @@ test('comment writer publishes rolling release asset, prunes stale assets, prese
     join(dir, 'comment-preview/card-direct.md'),
     card(receipt, '99999999999999', repo, { direct: true }),
   );
+  writeFileSync(
+    join(dir, 'comment-preview/card-artifact.md'),
+    card(receipt, '99999999999999', repo),
+  );
+  const archiveBytes = readFileSync(join(dir, 'comment-preview/pr-preview.tgz'));
   const step = commentJob.steps.at(-1);
   let existing = null;
   let selectedArtifact = '123';
   let currentHead = head;
   let releaseExists = false;
   let simulateCreateRace = false;
+  let failUpload = false;
+  let failUpdateComment = false;
+  let storedAssetBytes = Buffer.from('stale-bytes');
   let assets = [
-    { id: 1, name: 'wechat-publisher-pr-89-0123456.tgz' },
-    { id: 2, name: 'wechat-publisher-pr-89-deadbee.tgz' },
-    { id: 3, name: 'wechat-publisher-pr-890-abcdef1.tgz' },
-    { id: 4, name: 'unrelated-asset.tgz' },
+    { id: 1, name: 'wechat-publisher-pr-89-0123456.tgz', state: 'uploaded', size: archiveBytes.length },
+    { id: 2, name: 'wechat-publisher-pr-89-deadbee.tgz', state: 'uploaded', size: 12 },
+    { id: 3, name: 'wechat-publisher-pr-890-abcdef1.tgz', state: 'uploaded', size: 12 },
+    { id: 4, name: 'unrelated-asset.tgz', state: 'uploaded', size: 12 },
   ];
   const ops = [];
   const exec = () => githubScript(step, {
@@ -329,13 +358,22 @@ test('comment writer publishes rolling release asset, prunes stale assets, prese
           return { data: { id: 99 } };
         },
         listReleaseAssets: async () => assets,
+        getReleaseAsset: async () => {
+          ops.push('getReleaseAsset');
+          return { data: storedAssetBytes };
+        },
         deleteReleaseAsset: async ({ asset_id }) => {
           ops.push('delete:' + asset_id);
           assets = assets.filter(a => a.id !== asset_id);
         },
-        uploadReleaseAsset: async ({ name: assetName }) => {
+        uploadReleaseAsset: async ({ name: assetName, data }) => {
+          if (failUpload) {
+            ops.push('uploadFailed:' + assetName);
+            throw new Error('simulated upload failure');
+          }
           ops.push('upload:' + assetName);
-          assets.push({ id: 100 + ops.length, name: assetName });
+          storedAssetBytes = Buffer.from(data);
+          assets.push({ id: 100 + ops.length, name: assetName, state: 'uploaded', size: data.length });
         },
       },
       issues: {
@@ -345,6 +383,10 @@ test('comment writer publishes rolling release asset, prunes stale assets, prese
           ops.push('createComment');
         },
         updateComment: async ({ body }) => {
+          if (failUpdateComment) {
+            ops.push('updateCommentFailed');
+            throw new Error('simulated comment update failure');
+          }
           existing.body = body;
           ops.push('updateComment');
         },
@@ -361,16 +403,18 @@ test('comment writer publishes rolling release asset, prunes stale assets, prese
   await exec();
   assert.deepEqual(ops, []);
 
-  // Missing release triggers createRelease (with 422 race recovery), same-name delete before upload, stale delete after upload.
+  // Missing release triggers createRelease (with 422 race recovery), verifies mismatched asset,
+  // deletes same-name before upload, updates comment BEFORE deleting stale asset.
   currentHead = head;
   simulateCreateRace = true;
   await exec();
   assert.deepEqual(ops, [
     'createRelease',
+    'getReleaseAsset',
     'delete:1',
     'upload:wechat-publisher-pr-89-0123456.tgz',
-    'delete:2',
     'createComment',
+    'delete:2',
   ]);
   assert(assets.some(a => a.id === 3));
   assert(assets.some(a => a.id === 4));
@@ -378,16 +422,34 @@ test('comment writer publishes rolling release asset, prunes stale assets, prese
   assert(!assets.some(a => a.id === 2));
   assert.match(existing.body, /artifacts\/123/);
 
-  // Re-running with identical body does not update comment.
+  // Same-head rerun with verified matching bytes reuses the asset with zero delete/upload calls.
   ops.length = 0;
   await exec();
-  assert(!ops.includes('createComment') && !ops.includes('updateComment'));
+  assert.deepEqual(ops, ['getReleaseAsset']);
 
-  // Older sticky comment is updated in place.
+  // Stale assets are preserved if updating the sticky comment fails.
   ops.length = 0;
+  assets.push({ id: 22, name: 'wechat-publisher-pr-89-deadbee.tgz', state: 'uploaded', size: 12 });
   existing.body = CARD_MARKER + '\nolder body';
+  failUpdateComment = true;
+  await assert.rejects(exec(), /simulated comment update failure/);
+  assert.deepEqual(ops, ['getReleaseAsset', 'updateCommentFailed']);
+  assert(assets.some(a => a.id === 22));
+  failUpdateComment = false;
+
+  // Older sticky comment is updated in place and stale asset is deleted after update succeeds.
+  ops.length = 0;
   await exec();
+  assert.deepEqual(ops, ['getReleaseAsset', 'updateComment', 'delete:22']);
+
+  // Failed replacement upload after deleting same-name asset switches sticky comment to artifact fallback.
+  ops.length = 0;
+  storedAssetBytes = Buffer.from('corrupt-bytes');
+  failUpload = true;
+  await assert.rejects(exec(), /simulated upload failure/);
+  assert.match(existing.body, /### PR dev preview \(build artifact\)/);
   assert(ops.includes('updateComment'));
+  failUpload = false;
 
   // Already-published registry card for the same head is preserved without overwriting or re-uploading.
   ops.length = 0;

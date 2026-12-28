@@ -288,6 +288,12 @@ jobs:
             if (!body.startsWith(marker + '\n' + directMarker + '\n')) {
               throw new Error('Preview direct card is missing');
             }
+            const artifactCard = fs.readFileSync(path.join(directory, 'card-artifact.md'), 'utf8')
+              .replaceAll('99999999999999', ARTIFACT_ID)
+              .trimEnd();
+            if (!artifactCard.startsWith('### PR dev preview (build artifact)\n')) {
+              throw new Error('Preview artifact card is missing');
+            }
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,
             });
@@ -340,23 +346,60 @@ jobs:
                 staleAssets.push(asset);
               }
             }
-            for (const asset of sameNameAssets) {
-              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+            let reusable = false;
+            if (sameNameAssets.length === 1 && sameNameAssets[0].state === 'uploaded' && sameNameAssets[0].size === bytes.length) {
+              try {
+                const res = await github.rest.repos.getReleaseAsset({
+                  owner,
+                  repo,
+                  asset_id: sameNameAssets[0].id,
+                  headers: { accept: 'application/octet-stream' },
+                });
+                const existingBytes = Buffer.isBuffer(res.data) ? res.data : Buffer.from(res.data);
+                reusable = createHash('sha256').update(existingBytes).digest('hex') === receipt.sha256;
+              } catch {
+                core.notice('Could not verify existing preview asset; replacing it.');
+              }
             }
-            await github.rest.repos.uploadReleaseAsset({
-              owner,
-              repo,
-              release_id: release.id,
-              name: assetName,
-              data: bytes,
-              headers: {
-                'content-type': 'application/gzip',
-                'content-length': bytes.length,
-              },
-            });
+            if (!reusable) {
+              for (const asset of sameNameAssets) {
+                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+              }
+              try {
+                await github.rest.repos.uploadReleaseAsset({
+                  owner,
+                  repo,
+                  release_id: release.id,
+                  name: assetName,
+                  data: bytes,
+                  headers: {
+                    'content-type': 'application/gzip',
+                    'content-length': bytes.length,
+                  },
+                });
+              } catch (uploadError) {
+                if (sameNameAssets.length > 0 && existing) {
+                  try {
+                    const fallbackBody = marker + '\n' + artifactCard;
+                    if (existing.body !== fallbackBody) {
+                      await github.rest.issues.updateComment({
+                        owner,
+                        repo,
+                        comment_id: existing.id,
+                        body: fallbackBody,
+                      });
+                    }
+                  } catch {
+                    // Best-effort fallback; rethrow the upload error below.
+                  }
+                }
+                throw uploadError;
+              }
+            }
+            if (existing?.body !== body) {
+              if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+              else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
             for (const asset of staleAssets) {
               await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
             }
-            if (existing?.body === body) return;
-            if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
-            else await github.rest.issues.createComment({ owner, repo, issue_number, body });

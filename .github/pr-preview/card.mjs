@@ -47,12 +47,15 @@ export function checksumVerifyCommand(checksumFile = 'SHA256SUMS') {
   return `if command -v sha256sum >/dev/null 2>&1; then sha256sum -c ${checksumFile}; else shasum -a 256 -c ${checksumFile}; fi`;
 }
 
-function stableRevertLine(stableBaseline) {
+function stableRevertBlock(stableBaseline) {
   const label = stableBaseline ? `stable (${stableBaseline})` : 'latest stable';
   return [
-    `# Switch back to ${label} anytime:`,
+    `Switch back to ${label} anytime:`,
+    '',
+    '```bash',
     `npm install -g --ignore-scripts ${PACKAGE_NAME}@latest`,
-  ].join('\n');
+    '```',
+  ];
 }
 
 function commitLink(repository, headSha, serverUrl = 'https://github.com') {
@@ -155,8 +158,9 @@ export function renderArtifactPanel(input) {
     '```bash',
     `npm install -g --ignore-scripts ./${ARCHIVE_FILE}`,
     `${CLI_BIN} --version`,
-    stableRevertLine(stableBaseline),
     '```',
+    '',
+    ...stableRevertBlock(stableBaseline),
     '',
     '</details>',
     '',
@@ -207,7 +211,7 @@ export function renderDirectPreviewCard(input) {
     '#### Quick try (zero install)',
     '',
     '```bash',
-    `npm exec --yes --ignore-scripts --package=${downloadUrl} -- ${CLI_BIN} --version`,
+    `npm exec --yes --ignore-scripts --allow-remote=root --package=${downloadUrl} -- ${CLI_BIN} --version`,
     '```',
     '',
     `Replace \`--version\` with any \`${CLI_BIN}\` arguments you want to test.`,
@@ -215,9 +219,10 @@ export function renderDirectPreviewCard(input) {
     '#### Install globally (and revert when done)',
     '',
     '```bash',
-    `npm install -g --ignore-scripts ${downloadUrl}`,
-    stableRevertLine(stableBaseline),
+    `npm install -g --ignore-scripts --allow-remote=root ${downloadUrl}`,
     '```',
+    '',
+    ...stableRevertBlock(stableBaseline),
     '',
     '<details>',
     '<summary>Verify SHA-256 before running · Offline ZIP &amp; GitHub CLI fallback</summary>',
@@ -347,8 +352,9 @@ export function renderReleasedPreviewCard(input) {
       '',
       '```bash',
       `npm install -g --ignore-scripts ${spec}`,
-      stableRevertLine(undefined),
       '```',
+      '',
+      ...stableRevertBlock(undefined),
       '',
     );
   } else {
@@ -369,8 +375,9 @@ export function renderReleasedPreviewCard(input) {
       '',
       '```bash',
       'npm install -g --ignore-scripts "$preview_dir/$preview_file"',
-      stableRevertLine(undefined),
       '```',
+      '',
+      ...stableRevertBlock(undefined),
       '',
     );
   }
