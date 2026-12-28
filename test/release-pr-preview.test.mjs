@@ -162,7 +162,9 @@ test('cards present exact commands and per-registry state', t => {
   assert.match(artifactPanel, /\*\*Not published to npm yet\*\*/);
   assert.match(artifactPanel, /could not be verified/);
   assert.match(artifactPanel, /gh run download 7 --repo RbBtSn0w\/wechat-publisher/);
-  assert.match(artifactPanel, /npm exec --yes --ignore-scripts --package=\.\/pr-preview\.tgz -- wechat-pub --version/);
+  assert.ok(artifactPanel.includes('(cd "$preview_dir" && ' + checksumVerifyCommand() + ') && \\'));
+  assert.ok(artifactPanel.includes('npm exec --yes --ignore-scripts --package="$preview_dir/pr-preview.tgz" -- wechat-pub --version'));
+  assert.doesNotMatch(artifactPanel, /\(cd "\$preview_dir" &&[^)]*npm exec/);
   assert.match(artifactPanel, /npm install -g --ignore-scripts @rbbtsn0w\/wechat-publisher@latest/);
   assert.match(artifactPanel, /\/actions\/runs\/7\/artifacts\/123/);
   assert(artifactPanel.includes(artifactReceipt.sha256) && artifactPanel.includes(head));
@@ -177,6 +179,9 @@ test('cards present exact commands and per-registry state', t => {
   assert(directCard.includes('npm install -g --ignore-scripts --allow-remote=root ' + downloadUrl));
   assert(directCard.includes('npm install -g --ignore-scripts @rbbtsn0w/wechat-publisher@latest'));
   assert(directCard.includes('gh workflow run pr-preview-publish.yml --ref main -f source_run_id=7 -f npmjs=true'));
+  assert.ok(directCard.includes('(cd "$preview_dir" && ' + checksumVerifyCommand() + ') && \\'));
+  assert.ok(directCard.includes('npm exec --yes --ignore-scripts --package="$preview_dir/pr-preview.tgz" -- wechat-pub --version'));
+  assert.doesNotMatch(directCard, /\(cd "\$preview_dir" &&[^)]*npm exec/);
   assert(directCard.indexOf('npm exec --yes --ignore-scripts --allow-remote=root --package=') < directCard.indexOf('<details>'));
   assertRevertSeparated(directCard, 'direct card');
 
