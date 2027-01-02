@@ -48,7 +48,7 @@
   "author": "RbBtSn0w",
   "license": "ISC",
   "dependencies": {
-    "@rbbtsn0w/wechat-markdown": "2.1.4",
+    "@rbbtsn0w/wechat-markdown": "2.2.0",
     "axios": "^1.22.0",
     "bmp-ts": "^1.0.9",
     "commander": "^12.1.0",
